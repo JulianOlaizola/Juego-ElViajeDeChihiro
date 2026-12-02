@@ -26,11 +26,10 @@ import juego.chihiro.mundo.Nivel;
 import juego.chihiro.mundo.ObjetoInteractivo;
 import juego.chihiro.mundo.TipoInteractivo;
 import juego.chihiro.audio.AdministradorAudio;
-import juego.chihiro.red.Efecto;
+import juego.chihiro.audio.Efecto;
 import juego.chihiro.red.EstadoConexion;
-import juego.chihiro.red.EventoRed;
-import juego.chihiro.red.FasePartida;
-import juego.chihiro.red.InstantaneaPartida;
+import juego.chihiro.mundo.FasePartida;
+import juego.chihiro.mundo.EstadoPartida;
 import juego.chihiro.red.SesionCliente;
 import juego.chihiro.utiles.Constantes;
 import juego.chihiro.utiles.DepuradorColisiones;
@@ -74,7 +73,7 @@ public class PantallaJuego extends ScreenAdapter {
         vistaMundo = new FitViewport(Constantes.ANCHO_VISTA, Constantes.ALTO_VISTA, camaraMundo);
         vistaHud = new FitViewport(Constantes.ANCHO_VISTA, Constantes.ALTO_VISTA, camaraHud);
 
-        nivel = sesion.getInstantanea().getNivel();
+        nivel = sesion.getEstadoPartida().getNivel();
         mapa = new MapaCasaBanos(juego.getAssets(), nivel.getRutaMapa());
         renderizadorMapa = new OrthogonalTiledMapRenderer(mapa.getMapa(), 1f, juego.getBatch());
 
@@ -121,7 +120,7 @@ public class PantallaJuego extends ScreenAdapter {
             return false;
         }
 
-        InstantaneaPartida estado = sesion.getInstantanea();
+        EstadoPartida estado = sesion.getEstadoPartida();
         if (estado.getFase() == FasePartida.SALA) {
             juego.cambiarPantalla(new PantallaSala(juego));
             return false;
@@ -150,7 +149,7 @@ public class PantallaJuego extends ScreenAdapter {
             jugador.actualizar(delta, estado.getJugador(jugador.getNumero()));
         }
         for (int i = 0; i < espiritus.length && i < estado.getTinas().size(); i++) {
-            InstantaneaPartida.DatosTina tina = estado.getTinas().get(i);
+            EstadoPartida.DatosTina tina = estado.getTinas().get(i);
             espiritus[i].setFila(tina.getTipo().getFila());
             espiritus[i].actualizar(delta, tina.getEstado() == EstadoTina.OCUPADA);
         }
@@ -158,7 +157,7 @@ public class PantallaJuego extends ScreenAdapter {
         return true;
     }
 
-    private void dibujarTinasSucias(SpriteBatch batch, InstantaneaPartida estado) {
+    private void dibujarTinasSucias(SpriteBatch batch, EstadoPartida estado) {
         TextureRegion suciedad = recursos.objeto(Constantes.REGION_TINA_SUCIA);
         for (int i = 0; i < mapa.getTinas().size && i < estado.getTinas().size(); i++) {
             if (estado.getTinas().get(i).getEstado() != EstadoTina.SUCIA) {
@@ -169,7 +168,7 @@ public class PantallaJuego extends ScreenAdapter {
         }
     }
 
-    private void dibujarVapor(SpriteBatch batch, InstantaneaPartida estado) {
+    private void dibujarVapor(SpriteBatch batch, EstadoPartida estado) {
         if (caldera == null || !estado.estaElAguaCaliente()) {
             return;
         }
@@ -222,27 +221,27 @@ public class PantallaJuego extends ScreenAdapter {
         if (tiempoPresentacion > 0f) {
             tiempoPresentacion -= delta;
         }
-        EventoRed evento;
+        String[] evento;
         while ((evento = sesion.siguienteEvento()) != null) {
-            switch (evento.getTipo()) {
-                case AVISO:
-                    mostrarMensaje(evento.dato(0));
-                    audio.reproducir(Efecto.desdeTexto(evento.dato(1)));
+            switch (evento[1]) {
+                case "AVISO":
+                    mostrarMensaje(evento.length > 2 ? evento[2] : "");
+                    audio.reproducir(Efecto.desdeTexto(evento.length > 3 ? evento[3] : ""));
                     break;
-                case INICIO_PARTIDA:
+                case "INICIO_PARTIDA":
                     mostrarMensaje("¡Abrió la casa de baños! Atiendan " + nivel.getPedidosParaGanar() + " espíritus");
                     tiempoPresentacion = Constantes.DURACION_PRESENTACION_NIVEL;
                     camaraUbicada = false;
                     break;
-                case FIN_PARTIDA:
-                    audio.reproducir("1".equals(evento.dato(0)) ? Efecto.PEDIDO_COMPLETO : Efecto.ERROR);
+                case "FIN_PARTIDA":
+                    audio.reproducir("1".equals(evento.length > 2 ? evento[2] : "") ? Efecto.PEDIDO_COMPLETO : Efecto.ERROR);
                     break;
-                case JUGADOR_DESCONECTADO:
-                    mostrarMensaje("El jugador " + evento.dato(0) + " se desconectó");
+                case "JUGADOR_DESCONECTADO":
+                    mostrarMensaje("El jugador " + (evento.length > 2 ? evento[2] : "") + " se desconectó");
                     audio.reproducir(Efecto.ERROR);
                     break;
-                case JUGADOR_RECONECTADO:
-                    mostrarMensaje("El jugador " + evento.dato(0) + " volvió a la partida");
+                case "JUGADOR_RECONECTADO":
+                    mostrarMensaje("El jugador " + (evento.length > 2 ? evento[2] : "") + " volvió a la partida");
                     break;
                 default:
                     break;
@@ -276,7 +275,7 @@ public class PantallaJuego extends ScreenAdapter {
 
     private void dibujar() {
         ScreenUtils.clear(0.05f, 0.04f, 0.07f, 1f);
-        InstantaneaPartida estado = sesion.getInstantanea();
+        EstadoPartida estado = sesion.getEstadoPartida();
 
         vistaMundo.apply();
         camaraMundo.update();
@@ -300,8 +299,7 @@ public class PantallaJuego extends ScreenAdapter {
             depurador.dibujar(camaraMundo, mapa, jugadores);
         }
 
-        hud.dibujar(batch, estado, sesion.getNumeroJugador(), tiempoMensaje > 0f ? mensaje : "",
-            sesion.getLatenciaMilis());
+        hud.dibujar(batch, estado, sesion.getNumeroJugador(), tiempoMensaje > 0f ? mensaje : "");
 
         if (tiempoPresentacion > 0f && estado.getFase() == FasePartida.JUGANDO) {
             dibujarPresentacion();
@@ -342,21 +340,21 @@ public class PantallaJuego extends ScreenAdapter {
         batch.end();
     }
 
-    private String tituloResultado(InstantaneaPartida estado) {
+    private String tituloResultado(EstadoPartida estado) {
         if (!estado.gano()) {
             return "Se cerró la casa de baños";
         }
         return nivel.esElUltimo() ? "¡Sobrevivieron a la noche!" : "¡Nivel " + nivel.getNumero() + " superado!";
     }
 
-    private String textoDelVoto(InstantaneaPartida estado) {
+    private String textoDelVoto(EstadoPartida estado) {
         if (!estado.gano()) {
             return "Reintentar el nivel " + nivel.getNumero() + ":";
         }
         return nivel.esElUltimo() ? "Otra noche desde el nivel 1:" : "Pasar al nivel " + nivel.siguiente().getNumero() + ":";
     }
 
-    private void dibujarResultado(InstantaneaPartida estado) {
+    private void dibujarResultado(EstadoPartida estado) {
         SpriteBatch batch = comenzarVelo();
         float centro = Constantes.ALTO_VISTA / 2f;
         recursos.getFuenteGrande().setColor(estado.gano() ? Color.GOLD : Color.WHITE);
@@ -419,7 +417,7 @@ public class PantallaJuego extends ScreenAdapter {
 
     @Override
     public void pause() {
-        if (sesion.getInstantanea().getFase() == FasePartida.JUGANDO) {
+        if (sesion.getEstadoPartida().getFase() == FasePartida.JUGANDO) {
             sesion.pedirPausa();
         }
     }

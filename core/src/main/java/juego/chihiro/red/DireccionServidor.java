@@ -7,28 +7,38 @@ import java.util.concurrent.CompletableFuture;
 
 public final class DireccionServidor {
 
+    public static final int PUERTO_POR_DEFECTO = 7777;
+
     private final String host;
     private final int puerto;
 
-    public DireccionServidor(String host, int puerto) {
+    private DireccionServidor(String host, int puerto) {
         this.host = host;
-        this.puerto = Protocolo.validarPuerto(puerto);
+        this.puerto = puerto;
     }
 
     public static DireccionServidor parsear(String texto) {
-        String limpio = texto == null ? "" : texto.trim();
-        if (limpio.isEmpty()) {
+        String valor = texto == null ? "" : texto.trim();
+        if (valor.isEmpty()) {
             throw new IllegalArgumentException("Escribí la IP del servidor");
         }
-        int separador = limpio.lastIndexOf(':');
+        int separador = valor.lastIndexOf(':');
         if (separador < 0) {
-            return new DireccionServidor(limpio, Protocolo.PUERTO_POR_DEFECTO);
+            return new DireccionServidor(valor, PUERTO_POR_DEFECTO);
         }
-        String host = limpio.substring(0, separador);
+        String host = valor.substring(0, separador).trim();
         if (host.isEmpty()) {
-            throw new IllegalArgumentException("Falta la IP antes de los dos puntos");
+            throw new IllegalArgumentException("Falta la IP del servidor");
         }
-        return new DireccionServidor(host, Protocolo.leerPuerto(limpio.substring(separador + 1)));
+        try {
+            int puerto = Integer.parseInt(valor.substring(separador + 1).trim());
+            if (puerto < 1024 || puerto > 65535) {
+                throw new IllegalArgumentException("El puerto debe estar entre 1024 y 65535");
+            }
+            return new DireccionServidor(host, puerto);
+        } catch (NumberFormatException e) {
+            throw new IllegalArgumentException("El puerto debe ser un número");
+        }
     }
 
     public CompletableFuture<InetSocketAddress> resolver() {
@@ -36,17 +46,9 @@ public final class DireccionServidor {
             try {
                 return new InetSocketAddress(InetAddress.getByName(host), puerto);
             } catch (UnknownHostException e) {
-                throw new IllegalArgumentException("No se encontró la dirección " + host, e);
+                throw new IllegalArgumentException("No se encontró el servidor " + host, e);
             }
         });
-    }
-
-    public String getHost() {
-        return host;
-    }
-
-    public int getPuerto() {
-        return puerto;
     }
 
     @Override

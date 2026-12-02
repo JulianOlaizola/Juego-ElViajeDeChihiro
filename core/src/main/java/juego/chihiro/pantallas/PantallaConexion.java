@@ -1,6 +1,5 @@
 package juego.chihiro.pantallas;
 
-import java.net.InetSocketAddress;
 import java.net.SocketException;
 
 import com.badlogic.gdx.graphics.Color;
@@ -10,24 +9,12 @@ import juego.chihiro.Main;
 import juego.chihiro.entradas.Accion;
 import juego.chihiro.red.DireccionServidor;
 import juego.chihiro.red.EstadoConexion;
-import juego.chihiro.red.Protocolo;
 import juego.chihiro.red.SesionCliente;
 
 public class PantallaConexion extends PantallaBase {
     private final String descripcion;
     private SesionCliente sesion;
     private String error = "";
-
-    public PantallaConexion(Main juego, InetSocketAddress destino, String nombre) {
-        super(juego);
-        this.descripcion = nombre + " (" + destino.getAddress().getHostAddress() + ":" + destino.getPort() + ")";
-        try {
-            sesion = new SesionCliente(destino, descripcion, nombreDelJugador());
-            juego.iniciarSesion(sesion);
-        } catch (SocketException e) {
-            error = "No se pudo abrir la red: " + e.getMessage();
-        }
-    }
 
     public PantallaConexion(Main juego, DireccionServidor direccion) {
         super(juego);
@@ -79,7 +66,7 @@ public class PantallaConexion extends PantallaBase {
         } else {
             String detalle = sesion.getEstado() == EstadoConexion.RESOLVIENDO
                 ? "Buscando la dirección..."
-                : "Esperando respuesta (intento " + sesion.getIntentosConexion() + " de " + Protocolo.INTENTOS_CONEXION + ")";
+                : "Esperando respuesta (intento " + sesion.getIntentosConexion() + " de " + SesionCliente.INTENTOS_CONEXION + ")";
             linea(batch, recursos.getFuenteMedia(), detalle, 280f, Color.LIGHT_GRAY);
             pie(batch, "ESC para cancelar");
         }

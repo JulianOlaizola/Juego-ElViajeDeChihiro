@@ -13,7 +13,7 @@ import juego.chihiro.mundo.Nivel;
 import juego.chihiro.mundo.ObjetoEnMano;
 import juego.chihiro.mundo.TipoEspiritu;
 import juego.chihiro.mundo.TipoInteractivo;
-import juego.chihiro.red.Efecto;
+import juego.chihiro.audio.Efecto;
 import juego.chihiro.servidor.fisica.MapaServidor;
 import juego.chihiro.servidor.fisica.MundoFisico;
 import juego.chihiro.servidor.fisica.ObjetoServidor;

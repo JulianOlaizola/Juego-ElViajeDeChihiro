@@ -1,56 +1,28 @@
 # Hilos y sincronización
 
-## El problema
+## Recepción de paquetes
 
-`DatagramSocket.receive()` es **bloqueante**: el hilo que lo llama se queda quieto hasta que llega un paquete. Si lo llamáramos desde `render()`, el juego se congelaría cada vez que no llega nada.
+`DatagramSocket.receive()` espera hasta recibir un paquete. Por eso no se ejecuta en el hilo de dibujo ni en el hilo de simulación.
 
-## La solución: un hilo de red y una cola
+Cada lado tiene un hilo receptor:
 
-```
- Hilo de red (daemon)                       Hilo principal (render / tick)
- --------------------                       ------------------------------
- while (activo) {                           cada cuadro:
-   socket.receive(paquete);  ← se bloquea     while ((p = cola.poll()) != null) {
-   mensaje = Mensaje.desdeBytes(...)            atender(p);
-   cola.add(new PaqueteRecibido(...))  ───►   }
- }                                            simular / dibujar
-```
+- `SesionCliente` del lado cliente.
+- `ServidorUdp` del lado servidor.
 
-- El hilo de red **solo** recibe, valida y encola. No toca el estado del juego.
-- El hilo principal **solo** lee de la cola con `poll()`, que nunca bloquea: si está vacía devuelve `null`.
-- La cola es una `ConcurrentLinkedQueue`, que es segura para que un hilo escriba y otro lea al mismo tiempo sin `synchronized`.
+Ese hilo recibe el paquete, convierte sus bytes a texto y lo agrega a una cola segura.
 
-Este mismo esquema está en los dos lados:
+## Procesamiento
 
-| Lado | Clase | Nombre del hilo |
-|---|---|---|
-| Servidor | `ServidorUdp` | `red-servidor-recepcion` |
-| Cliente | `ClienteUdp` | `red-cliente-recepcion` |
+El hilo principal vacía la cola sin esperar:
 
-## Variables compartidas entre hilos
+    while ((paquete = cola.poll()) != null) {
+        procesar(paquete);
+    }
 
-| Variable | Tipo | Por qué |
-|---|---|---|
-| `activo` | `volatile boolean` | El hilo principal la pone en `false` al cerrar y el hilo de red tiene que ver el cambio enseguida |
-| Contadores de paquetes | `AtomicLong` | Los incrementa el hilo de red y los lee la consola del servidor |
-| Último error del cliente | `volatile String` | Lo escribe el hilo de red y lo puede leer la pantalla |
+La cola del cliente se sincroniza porque el hilo receptor agrega paquetes mientras la pantalla los retira. En el servidor se utiliza `ConcurrentLinkedQueue`.
 
-Todo el estado del juego (sesiones, partida, Box2D) lo toca **un solo hilo**, el del bucle. Por eso no hace falta sincronizarlo.
+El hilo receptor no modifica jugadores, Box2D ni las reglas. Toda la simulación se mantiene en un único hilo.
 
-## Cómo se cierra un hilo bloqueado
+## Cierre
 
-`cerrar()` pone `activo = false` y cierra el socket. Cerrar el socket hace que `receive()` lance una `SocketException`; el hilo la atrapa, ve que `activo` es `false` y sale del bucle. Después `cerrar()` espera al hilo con `join()` un tiempo máximo. Los hilos son *daemon*, así que nunca impiden que se cierre la aplicación.
-
-## La consola del servidor
-
-`ConsolaServidor` corre en otro hilo leyendo comandos (`estado`, `ip`, `terminar`, `salir`). No toca el estado directamente: le pasa el pedido al hilo del juego con `Gdx.app.postRunnable(...)`, que lo ejecuta en el próximo tick. Es la forma que ofrece libGDX de "mandar trabajo" al hilo principal.
-
-## Ritmo de cada hilo
-
-| Hilo | Ritmo |
-|---|---|
-| Bucle del servidor | 60 ticks por segundo (`HeadlessApplicationConfiguration.updatesPerSecond`) |
-| Render del cliente | Lo que dé el monitor (vsync) |
-| Hilos de red | Sin ritmo fijo: se despiertan cuando llega un paquete |
-
-El cliente manda sus entradas cada 33 ms medidos con el reloj, sin importar los FPS, así una computadora lenta no manda menos entradas.
+Al salir se cambia la variable de actividad y se cierra el socket. El cierre interrumpe el `receive()` bloqueado y permite finalizar el hilo.

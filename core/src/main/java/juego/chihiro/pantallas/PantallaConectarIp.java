@@ -6,7 +6,6 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import juego.chihiro.Main;
 import juego.chihiro.entradas.Accion;
 import juego.chihiro.red.DireccionServidor;
-import juego.chihiro.red.Protocolo;
 
 public class PantallaConectarIp extends PantallaBase {
     private static final float PARPADEO = 0.5f;
@@ -50,7 +49,7 @@ public class PantallaConectarIp extends PantallaBase {
         SpriteBatch batch = comenzarDibujo();
         titulo(batch, "Conectar por IP");
         linea(batch, recursos.getFuenteChica(),
-            "Escribí la IP que muestra la consola del servidor. Si usa otro puerto: 192.168.0.10:" + (Protocolo.PUERTO_POR_DEFECTO + 1),
+            "Escribí la IP del servidor. El puerto por defecto es " + DireccionServidor.PUERTO_POR_DEFECTO + ".",
             380f, Color.LIGHT_GRAY);
         String cursor = ((int) (tiempo / PARPADEO)) % 2 == 0 ? "_" : " ";
         linea(batch, recursos.getFuenteGrande(), entradas.getTexto() + cursor, 300f, Color.WHITE);

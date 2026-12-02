@@ -5,98 +5,94 @@ import java.net.InetSocketAddress;
 public class SesionJugador {
 
     private final int numero;
-    private final CanalConfiable canal = new CanalConfiable();
-    private String token;
     private String nombre = "";
     private InetSocketAddress direccion;
     private boolean conectado;
     private boolean listo;
-    private long ultimaActividadMilis;
-    private long ultimaSecuenciaEntrada;
+    private long ultimaActividad;
     private float ejeX;
     private float ejeY;
-    private int contadorInteraccion;
-    private int contadorPausa;
-    private int contadorPausaAtendido;
+    private int interacciones;
+    private int pausas;
+    private int pausasAtendidas;
 
     public SesionJugador(int numero) {
         this.numero = numero;
     }
 
-    public void ocupar(String token, String nombre, InetSocketAddress direccion, long ahora) {
-        this.token = token;
+    public void ocupar(String nombre, InetSocketAddress direccion, long ahora) {
         this.nombre = nombre;
         this.direccion = direccion;
-        this.conectado = true;
-        this.listo = false;
-        this.ultimaActividadMilis = ahora;
-        this.ultimaSecuenciaEntrada = 0;
-        this.ejeX = 0f;
-        this.ejeY = 0f;
-        this.contadorInteraccion = 0;
-        this.contadorPausa = 0;
-        this.contadorPausaAtendido = 0;
-        this.canal.reiniciar();
+        conectado = true;
+        ultimaActividad = ahora;
+        listo = false;
+        ejeX = 0f;
+        ejeY = 0f;
+        interacciones = 0;
+        pausas = 0;
+        pausasAtendidas = 0;
+    }
+
+    public void renovar(long ahora) {
+        ultimaActividad = ahora;
+        conectado = true;
+    }
+
+    public void desconectar(long ahora) {
+        ultimaActividad = ahora;
+        conectado = false;
+        ejeX = 0f;
+        ejeY = 0f;
+        listo = false;
+    }
+
+    public void desconectar(long ahora) {
+        ultimaActividad = ahora;
+        conectado = false;
+        ejeX = 0f;
+        ejeY = 0f;
+        listo = false;
     }
 
     public void liberar() {
-        token = null;
         nombre = "";
         direccion = null;
         conectado = false;
         listo = false;
         ejeX = 0f;
         ejeY = 0f;
-        canal.reiniciar();
+        interacciones = 0;
+        pausas = 0;
+        pausasAtendidas = 0;
     }
 
-    public boolean registrarEntrada(long secuencia, float x, float y, int interacciones, int pausas,
-                                    boolean estaListo, InetSocketAddress origen, long ahora) {
-        if (secuencia <= ultimaSecuenciaEntrada) {
+    public void recibir(float x, float y, int interacciones, int pausas, boolean listo, long ahora) {
+        ejeX = Math.max(-1f, Math.min(1f, x));
+        ejeY = Math.max(-1f, Math.min(1f, y));
+        this.interacciones = Math.max(this.interacciones, interacciones);
+        this.pausas = Math.max(this.pausas, pausas);
+        this.listo = listo;
+        ultimaActividad = ahora;
+    }
+
+    public boolean consumirPausa() {
+        if (pausas == pausasAtendidas) {
             return false;
         }
-        ultimaSecuenciaEntrada = secuencia;
-        ejeX = x;
-        ejeY = y;
-        contadorInteraccion = interacciones;
-        contadorPausa = pausas;
-        listo = estaListo;
-        direccion = origen;
-        ultimaActividadMilis = ahora;
+        pausasAtendidas = pausas;
         return true;
     }
 
-    public boolean consumirPedidoDePausa() {
-        if (contadorPausa == contadorPausaAtendido) {
-            return false;
-        }
-        contadorPausaAtendido = contadorPausa;
-        return true;
-    }
-
-    public void descartarPedidosDePausa() {
-        contadorPausaAtendido = contadorPausa;
-    }
-
-    public void tocar(InetSocketAddress origen, long ahora) {
-        direccion = origen;
-        ultimaActividadMilis = ahora;
+    public void reiniciarPausa() {
+        pausasAtendidas = pausas;
     }
 
     public boolean estaLibre() {
-        return token == null;
-    }
-
-    public CanalConfiable getCanal() {
-        return canal;
+        return direccion == null;
     }
 
     public int getNumero() {
         return numero;
-    }
-
-    public String getToken() {
-        return token;
     }
 
     public String getNombre() {
@@ -113,6 +109,11 @@ public class SesionJugador {
 
     public void setConectado(boolean conectado) {
         this.conectado = conectado;
+        if (!conectado) {
+            ejeX = 0f;
+            ejeY = 0f;
+            listo = false;
+        }
     }
 
     public boolean estaListo() {
@@ -124,7 +125,7 @@ public class SesionJugador {
     }
 
     public long getUltimaActividadMilis() {
-        return ultimaActividadMilis;
+        return ultimaActividad;
     }
 
     public float getEjeX() {
@@ -136,10 +137,6 @@ public class SesionJugador {
     }
 
     public int getContadorInteraccion() {
-        return contadorInteraccion;
-    }
-
-    public int getContadorPausa() {
-        return contadorPausa;
+        return interacciones;
     }
 }

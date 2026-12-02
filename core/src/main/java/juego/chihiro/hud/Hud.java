@@ -12,7 +12,7 @@ import juego.chihiro.audio.AdministradorAudio;
 import juego.chihiro.mundo.EstadoTina;
 import juego.chihiro.mundo.Nivel;
 import juego.chihiro.mundo.ObjetoEnMano;
-import juego.chihiro.red.InstantaneaPartida;
+import juego.chihiro.mundo.EstadoPartida;
 import juego.chihiro.utiles.Constantes;
 import juego.chihiro.utiles.Recursos;
 
@@ -42,8 +42,7 @@ public class Hud {
         this.camara = camara;
     }
 
-    public void dibujar(SpriteBatch batch, InstantaneaPartida estado, int jugadorLocal, String mensaje,
-                        long latenciaMilis) {
+    public void dibujar(SpriteBatch batch, EstadoPartida estado, int jugadorLocal, String mensaje) {
         vista.apply();
         batch.setProjectionMatrix(camara.combined);
         batch.begin();
@@ -54,12 +53,11 @@ public class Hud {
         dibujarManos(batch, estado, 1, jugadorLocal, MARGEN);
         dibujarManos(batch, estado, 2, jugadorLocal, Constantes.ANCHO_VISTA - MARGEN - ANCHO_TARJETA);
         dibujarMensaje(batch, mensaje);
-        dibujarLatencia(batch, latenciaMilis);
 
         batch.end();
     }
 
-    private void dibujarBarraSuperior(SpriteBatch batch, InstantaneaPartida estado) {
+    private void dibujarBarraSuperior(SpriteBatch batch, EstadoPartida estado) {
         float y = Constantes.ALTO_VISTA - ALTO_BARRA_SUPERIOR;
         panel(batch, 0f, y, Constantes.ANCHO_VISTA, ALTO_BARRA_SUPERIOR, FONDO);
 
@@ -88,13 +86,13 @@ public class Hud {
         fuente.setColor(Color.WHITE);
     }
 
-    private void dibujarPedidos(SpriteBatch batch, InstantaneaPartida estado) {
+    private void dibujarPedidos(SpriteBatch batch, EstadoPartida estado) {
         float alto = 56f;
         float y = Constantes.ALTO_VISTA - ALTO_BARRA_SUPERIOR - MARGEN - alto;
         BitmapFont fuente = recursos.getFuenteChica();
         int indice = 0;
 
-        for (InstantaneaPartida.DatosTina tina : estado.getTinas()) {
+        for (EstadoPartida.DatosTina tina : estado.getTinas()) {
             indice++;
             if (tina.getEstado() == EstadoTina.SUCIA) {
                 y = dibujarTinaSucia(batch, indice, y);
@@ -147,7 +145,7 @@ public class Hud {
         return y - 8f - 56f;
     }
 
-    private void dibujarCaldera(SpriteBatch batch, InstantaneaPartida estado) {
+    private void dibujarCaldera(SpriteBatch batch, EstadoPartida estado) {
         float alto = 46f;
         float x = Constantes.ANCHO_VISTA - MARGEN - ANCHO_TARJETA;
         float y = Constantes.ALTO_VISTA - ALTO_BARRA_SUPERIOR - MARGEN - alto;
@@ -177,10 +175,10 @@ public class Hud {
         barra(batch, x + 8f, y + 11f, ANCHO_TARJETA - 16f, 7f, estado.getProporcionCaldera(), color);
     }
 
-    private void dibujarManos(SpriteBatch batch, InstantaneaPartida estado, int numero, int jugadorLocal, float x) {
+    private void dibujarManos(SpriteBatch batch, EstadoPartida estado, int numero, int jugadorLocal, float x) {
         float alto = 46f;
         float y = MARGEN;
-        InstantaneaPartida.DatosJugador datos = estado.getJugador(numero);
+        EstadoPartida.DatosJugador datos = estado.getJugador(numero);
         ObjetoEnMano objeto = datos.getObjeto();
 
         panel(batch, x, y, ANCHO_TARJETA, alto, FONDO);
@@ -209,14 +207,6 @@ public class Hud {
         BitmapFont fuente = recursos.getFuenteMedia();
         fuente.setColor(Color.WHITE);
         fuente.draw(batch, mensaje, x, y + alto - 8f, ancho, Align.center, false);
-    }
-
-    private void dibujarLatencia(SpriteBatch batch, long latenciaMilis) {
-        String texto = latenciaMilis < 0 ? "PING midiendo..." : "PING " + latenciaMilis + " ms";
-        BitmapFont fuente = recursos.getFuenteChica();
-        fuente.setColor(latenciaMilis > 150 ? NARANJA : Color.LIGHT_GRAY);
-        fuente.draw(batch, texto, 0f, MARGEN + 28f, Constantes.ANCHO_VISTA, Align.center, false);
-        fuente.setColor(Color.WHITE);
     }
 
     private void panel(SpriteBatch batch, float x, float y, float ancho, float alto, Color color) {

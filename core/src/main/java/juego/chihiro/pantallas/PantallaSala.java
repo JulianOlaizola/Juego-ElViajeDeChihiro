@@ -6,8 +6,8 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 import juego.chihiro.Main;
 import juego.chihiro.entradas.Accion;
 import juego.chihiro.red.EstadoConexion;
-import juego.chihiro.red.FasePartida;
-import juego.chihiro.red.InstantaneaPartida;
+import juego.chihiro.mundo.FasePartida;
+import juego.chihiro.mundo.EstadoPartida;
 import juego.chihiro.red.SesionCliente;
 import juego.chihiro.utiles.Constantes;
 
@@ -31,7 +31,7 @@ public class PantallaSala extends PantallaBase {
             juego.cambiarPantalla(new PantallaMensaje(juego, "Se cortó la conexión", sesion.getMotivo()));
             return;
         }
-        if (sesion.getEstado() == EstadoConexion.CONECTADO && sesion.getInstantanea().getFase() != FasePartida.SALA) {
+        if (sesion.getEstado() == EstadoConexion.CONECTADO && sesion.getEstadoPartida().getFase() != FasePartida.SALA) {
             juego.cambiarPantalla(new PantallaJuego(juego));
             return;
         }
@@ -44,11 +44,10 @@ public class PantallaSala extends PantallaBase {
     }
 
     private void dibujar() {
-        InstantaneaPartida instantanea = sesion.getInstantanea();
+        EstadoPartida instantanea = sesion.getEstadoPartida();
         SpriteBatch batch = comenzarDibujo();
         titulo(batch, "Sala de espera");
-        String ping = sesion.getLatenciaMilis() < 0 ? "" : "   -   ping " + sesion.getLatenciaMilis() + " ms";
-        linea(batch, recursos.getFuenteChica(), sesion.getDescripcionServidor() + ping, 440f, Color.LIGHT_GRAY);
+        linea(batch, recursos.getFuenteChica(), sesion.getDescripcionServidor(), 440f, Color.LIGHT_GRAY);
         linea(batch, recursos.getFuenteMedia(), "Sos el jugador " + sesion.getNumeroJugador(), 400f, Color.GOLD);
 
         float y = 330f;

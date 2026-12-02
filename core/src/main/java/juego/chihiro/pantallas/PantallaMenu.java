@@ -18,7 +18,7 @@ import juego.chihiro.utiles.Recursos;
 
 public class PantallaMenu extends ScreenAdapter {
     private static final String[] OPCIONES = {
-        "Buscar partida en la red", "Conectar por IP", "Instrucciones", "Salir"
+        "Jugar en red", "Instrucciones", "Salir"
     };
 
     private final Main juego;
@@ -61,14 +61,10 @@ public class PantallaMenu extends ScreenAdapter {
 
         if (entradas.consumir(Accion.CONFIRMAR)) {
             if (seleccion == 0) {
-                juego.cambiarPantalla(new PantallaBuscarServidores(juego));
-                return false;
-            }
-            if (seleccion == 1) {
                 juego.cambiarPantalla(new PantallaConectarIp(juego, juego.getUltimaDireccion()));
                 return false;
             }
-            if (seleccion == 2) {
+            if (seleccion == 1) {
                 juego.cambiarPantalla(new PantallaInstrucciones(juego));
                 return false;
             }

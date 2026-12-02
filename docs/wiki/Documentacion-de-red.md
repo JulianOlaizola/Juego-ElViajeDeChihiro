@@ -1,39 +1,35 @@
 # Documentación de red
 
-Esta sección explica cómo funciona la versión en red de **El viaje de Chihiro: Caos en la Casa de Baños**: quién calcula cada cosa, qué viaja por la red y qué pasa cuando algo falla.
+Esta documentación corresponde al diseño UDP simple que se encuentra en el código.
 
-## Páginas
+## Contenido
 
-1. [Arquitectura cliente-servidor](Arquitectura-cliente-servidor)
-2. [Protocolo UDP](Protocolo-UDP)
-3. [Hilos y sincronización](Hilos-y-sincronizacion)
-4. [Box2D en el servidor](Box2D-en-el-servidor)
-5. [Descubrimiento por broadcast](Descubrimiento-por-broadcast)
-6. [Confiabilidad sobre UDP](Confiabilidad-sobre-UDP)
-7. [Desconexiones y manejo de errores](Desconexiones-y-errores)
-8. [Compilar, ejecutar y probar en 3 computadoras](Compilar-y-ejecutar)
+1. [Arquitectura cliente-servidor](Arquitectura-cliente-servidor.md)
+2. [Protocolo UDP](Protocolo-UDP.md)
+3. [Hilos y sincronización](Hilos-y-sincronizacion.md)
+4. [Desconexiones y errores](Desconexiones-y-errores.md)
+5. [Compilar y ejecutar](Compilar-y-ejecutar.md)
 
-## Resumen en cinco líneas
+## Resumen
 
-- Hay **tres programas** en juego: un servidor y dos clientes, cada uno en su computadora.
-- Todo viaja por **UDP**. No usamos TCP en ninguna parte.
-- El **servidor es la autoridad**: corre Box2D, las reglas, los pedidos, el tiempo y el puntaje.
-- Los **clientes solo mandan teclas y dibujan** lo que el servidor les dice.
-- Lo que no se puede perder (avisos, inicio y fin de partida) va con **número de evento, confirmación (ACK) y reenvío**.
+- Un servidor y dos clientes.
+- Servidor en el puerto UDP 7777; clientes en puertos automáticos.
+- IP ingresada por el usuario, sin broadcast.
+- Mensajes String separados por punto y coma.
+- Un hilo receptor y una cola por aplicación.
+- El servidor es el único que actualiza la simulación.
+- Sin tokens, ACK ni retransmisión de eventos.
 
-## Números del protocolo
+## Valores
 
-| Dato | Valor |
+| Parámetro | Valor |
 |---|---|
-| Puerto por defecto | 7777 (se puede cambiar) |
-| Tick del servidor | 60 por segundo |
-| Estado enviado a cada cliente | 20 por segundo (cada 3 ticks) |
-| Entradas enviadas por cada cliente | unas 30 por segundo (cada 33 ms) |
-| Tamaño de un paquete de estado | unos 150 bytes |
-| Tráfico total del servidor | alrededor de 6 KB/s con dos jugadores |
-| Ping de medición | 1 por segundo |
-| Reenvío de eventos sin confirmar | cada 200 ms |
-| Tiempo para dar por caída una conexión | 5 segundos sin paquetes |
-| Espera del servidor a un jugador caído | 30 segundos |
-| Reintentos del cliente si se cae el servidor | 20 segundos |
-
+| Puerto predeterminado | 7777 |
+| Jugadores | 2 |
+| Actualizaciones del servidor | 60 por segundo |
+| Estados enviados | 20 por segundo |
+| Entradas del cliente | Cada 50 ms |
+| Paquete máximo | 1024 bytes |
+| Detección de desconexión | 5 segundos |
+| Reserva de plaza | 15 segundos |
+| Reintento de conexión | Cada 1 segundo |

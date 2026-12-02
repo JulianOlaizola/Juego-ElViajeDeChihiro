@@ -1,26 +1,20 @@
 package juego.chihiro.servidor;
 
+import java.net.Inet4Address;
 import java.net.InetAddress;
+import java.net.NetworkInterface;
 import java.net.SocketException;
 import java.net.UnknownHostException;
-import java.util.List;
+import java.util.Collections;
+import java.util.Enumeration;
 
 import com.badlogic.gdx.ApplicationAdapter;
 import com.badlogic.gdx.Gdx;
 
 import juego.chihiro.mundo.Nivel;
+import juego.chihiro.mundo.FasePartida;
+import juego.chihiro.mundo.EstadoPartida;
 import juego.chihiro.mundo.TipoEspiritu;
-import juego.chihiro.red.FasePartida;
-import juego.chihiro.red.InstantaneaPartida;
-import juego.chihiro.red.InterfacesRed;
-import juego.chihiro.red.LectorCampos;
-import juego.chihiro.red.Mensaje;
-import juego.chihiro.red.MensajeInvalidoException;
-import juego.chihiro.red.MotivoRechazo;
-import juego.chihiro.red.PaqueteRecibido;
-import juego.chihiro.red.Protocolo;
-import juego.chihiro.red.TipoEvento;
-import juego.chihiro.red.TipoMensaje;
 import juego.chihiro.servidor.fisica.MapaInvalidoException;
 import juego.chihiro.servidor.fisica.MapaServidor;
 import juego.chihiro.servidor.logica.Aviso;
@@ -36,6 +30,9 @@ public class ServidorJuego extends ApplicationAdapter {
 
     public static final int TICKS_POR_SEGUNDO = 60;
     private static final int MAXIMO_PAQUETES_POR_TICK = 256;
+    private static final long TIEMPO_SIN_RESPUESTA = 5000;
+    private static final long TIEMPO_RECONEXION = 15000;
+    private static final int TICKS_ENTRE_ESTADOS = 3;
 
     private final ServidorUdp red;
     private final GestorSesiones sesiones = new GestorSesiones();
@@ -90,14 +87,20 @@ public class ServidorJuego extends ApplicationAdapter {
 
     public void mostrarDirecciones() {
         try {
-            List<String> direcciones = InterfacesRed.direccionesLocales();
-            if (direcciones.isEmpty()) {
-                Registro.aviso("No se encontró ninguna red local activa. Solo se podrá jugar en esta computadora (127.0.0.1).");
-                return;
+            Enumeration<NetworkInterface> interfaces = NetworkInterface.getNetworkInterfaces();
+            boolean encontrada = false;
+            if (interfaces != null) {
+                for (NetworkInterface interfaz : Collections.list(interfaces)) {
+                    if (!interfaz.isUp() || interfaz.isLoopback() || interfaz.isVirtual()) continue;
+                    for (InetAddress direccion : Collections.list(interfaz.getInetAddresses())) {
+                        if (direccion instanceof Inet4Address) {
+                            Registro.info("IP para conectarse: " + direccion.getHostAddress());
+                            encontrada = true;
+                        }
+                    }
+                }
             }
-            for (String direccion : direcciones) {
-                Registro.info("IP para conectarse: " + direccion);
-            }
+            if (!encontrada) Registro.aviso("No se encontró ninguna IP de red. Para probar en esta PC usá 127.0.0.1.");
         } catch (SocketException e) {
             Registro.error("No se pudieron listar las interfaces de red", e);
         }
@@ -115,172 +118,92 @@ public class ServidorJuego extends ApplicationAdapter {
         long ahoraMilis = System.currentTimeMillis();
 
         procesarEntrantes();
-        reenviarEventos(ahoraMilis);
         revisarDesconexiones(ahoraMilis);
         actualizarFase();
         atenderPausas();
         if (partida != null && fase == FasePartida.JUGANDO) {
             simular(delta);
         }
-        if (ticks % Protocolo.TICKS_ENTRE_ESTADOS == 0) {
+        if (ticks % TICKS_ENTRE_ESTADOS == 0) {
             difundirEstado();
         }
     }
 
     private void procesarEntrantes() {
         int procesados = 0;
-        PaqueteRecibido paquete;
+        ServidorUdp.Paquete paquete;
         while (procesados < MAXIMO_PAQUETES_POR_TICK && (paquete = red.siguiente()) != null) {
             procesados++;
             try {
-                atender(paquete);
-            } catch (MensajeInvalidoException e) {
-                Registro.aviso("Mensaje inválido de " + paquete.getOrigen() + ": " + e.getMessage());
+                String[] campos = paquete.getTexto().split(";", -1);
+                if (campos.length == 0) continue;
+                if ("CONECTAR".equals(campos[0])) conectar(paquete, campos);
+                if ("ENTRADA".equals(campos[0])) recibirEntrada(paquete, campos);
+                if ("DESCONECTAR".equals(campos[0])) desconectar(paquete);
             } catch (RuntimeException e) {
-                Registro.error("Error inesperado al atender " + paquete.getMensaje() + " de " + paquete.getOrigen(), e);
+                Registro.aviso("Se ignoró un mensaje inválido de " + paquete.getOrigen());
             }
         }
     }
 
-    private void atender(PaqueteRecibido paquete) throws MensajeInvalidoException {
-        Mensaje mensaje = paquete.getMensaje();
-        switch (mensaje.tipo()) {
-            case PING:
-                responderPing(paquete);
-                break;
-            case DESCUBRIR:
-                responderDescubrimiento(paquete);
-                break;
-            case CONECTAR:
-                conectar(paquete);
-                break;
-            case ENTRADA:
-                recibirEntrada(paquete);
-                break;
-            case ACK:
-                confirmarEvento(paquete);
-                break;
-            case DESCONECTAR:
-                desconectar(paquete);
-                break;
-            default:
-                Registro.aviso("Mensaje no esperado por el servidor: " + mensaje + " de " + paquete.getOrigen());
-                break;
-        }
-    }
-
-    private void responderPing(PaqueteRecibido paquete) throws MensajeInvalidoException {
-        String marcaDeTiempo = paquete.getMensaje().campo(0);
-        red.enviar(new Mensaje(TipoMensaje.PONG, marcaDeTiempo, String.valueOf(ticks)), paquete.getOrigen());
-    }
-
-    private void responderDescubrimiento(PaqueteRecibido paquete) {
-        red.enviar(new Mensaje(TipoMensaje.ANUNCIO,
-            nombreServidor,
-            String.valueOf(red.getPuerto()),
-            String.valueOf(sesiones.cantidadConectados()),
-            String.valueOf(Constantes.CANTIDAD_JUGADORES)), paquete.getOrigen());
-    }
-
-    private void conectar(PaqueteRecibido paquete) throws MensajeInvalidoException {
-        String nombre = paquete.getMensaje().campo(0);
-        String tokenPrevio = paquete.getMensaje().campo(1);
-        SesionJugador conocida = sesiones.buscarPorToken(tokenPrevio);
-        boolean eraConocido = conocida != null;
-        boolean vuelve = eraConocido && !conocida.estaConectado();
-        if (fase != FasePartida.SALA && !eraConocido) {
-            red.enviar(new Mensaje(TipoMensaje.RECHAZO, MotivoRechazo.PARTIDA_EN_CURSO.name()), paquete.getOrigen());
-            Registro.aviso("Rechazado " + paquete.getOrigen() + ": la partida ya empezó");
+    private void conectar(ServidorUdp.Paquete paquete, String[] campos) {
+        if (campos.length < 2) return;
+        SesionJugador conocida = sesiones.buscar(paquete.getOrigen());
+        boolean vuelve = conocida != null && !conocida.estaConectado();
+        if (fase != FasePartida.SALA && conocida == null) {
+            red.enviar("RECHAZO;PARTIDA_EN_CURSO", paquete.getOrigen());
             return;
         }
-        SesionJugador sesion = sesiones.conectar(nombre, tokenPrevio, paquete.getOrigen(), System.currentTimeMillis());
+        SesionJugador sesion = sesiones.conectar(campos[1], paquete.getOrigen(), System.currentTimeMillis());
         if (sesion == null) {
-            red.enviar(new Mensaje(TipoMensaje.RECHAZO, MotivoRechazo.SALA_LLENA.name()), paquete.getOrigen());
-            Registro.aviso("Rechazado " + paquete.getOrigen() + ": la sala está llena");
+            red.enviar("RECHAZO;SALA_LLENA", paquete.getOrigen());
             return;
         }
-        red.enviar(new Mensaje(TipoMensaje.BIENVENIDA, String.valueOf(sesion.getNumero()), sesion.getToken()),
-            paquete.getOrigen());
-        if (vuelve) {
-            anunciarRegreso(sesion);
-        } else if (!eraConocido) {
-            Registro.info("Jugador " + sesion.getNumero() + " (" + sesion.getNombre() + ") conectado desde " + paquete.getOrigen());
-        }
+        red.enviar("OK;" + sesion.getNumero(), paquete.getOrigen());
+        if (vuelve) anunciarRegreso(sesion);
+        else if (conocida == null) Registro.info("Jugador " + sesion.getNumero() + " conectado desde " + paquete.getOrigen());
     }
 
     private void anunciarRegreso(SesionJugador sesion) {
-        Registro.info("Jugador " + sesion.getNumero() + " se reconectó desde " + sesion.getDireccion());
-        difundirEvento(TipoEvento.JUGADOR_RECONECTADO, String.valueOf(sesion.getNumero()));
-        if (fase == FasePartida.ESPERANDO_JUGADOR && !sesiones.hayReservas()) {
-            fase = FasePartida.PAUSA;
-            Registro.info("Están los dos jugadores otra vez: la partida queda en pausa hasta que alguien la reanude");
-        }
+        difundirEvento("JUGADOR_RECONECTADO", String.valueOf(sesion.getNumero()));
+        if (fase == FasePartida.ESPERANDO_JUGADOR && !sesiones.hayReservas()) fase = FasePartida.PAUSA;
     }
 
-    private void recibirEntrada(PaqueteRecibido paquete) throws MensajeInvalidoException {
-        LectorCampos lector = new LectorCampos(paquete.getMensaje());
-        SesionJugador sesion = sesiones.buscarPorToken(lector.texto());
-        if (sesion == null) {
-            red.enviar(new Mensaje(TipoMensaje.RECHAZO, MotivoRechazo.SESION_DESCONOCIDA.name()), paquete.getOrigen());
-            return;
-        }
+    private void recibirEntrada(ServidorUdp.Paquete paquete, String[] campos) {
+        SesionJugador sesion = sesiones.buscar(paquete.getOrigen());
+        if (sesion == null || campos.length < 6) return;
         if (!sesion.estaConectado()) {
-            sesion.tocar(paquete.getOrigen(), System.currentTimeMillis());
             sesion.setConectado(true);
             anunciarRegreso(sesion);
         }
-        long secuencia = lector.largo();
-        float ejeX = lector.decimal();
-        float ejeY = lector.decimal();
-        int interacciones = lector.entero();
-        int pausas = lector.entero();
-        boolean listo = lector.bandera();
-        sesion.registrarEntrada(secuencia, ejeX, ejeY, interacciones, pausas, listo,
-            paquete.getOrigen(), System.currentTimeMillis());
+        sesion.recibir(Float.parseFloat(campos[1]), Float.parseFloat(campos[2]),
+            Integer.parseInt(campos[3]), Integer.parseInt(campos[4]),
+            "1".equals(campos[5]), System.currentTimeMillis());
     }
 
-    private void confirmarEvento(PaqueteRecibido paquete) throws MensajeInvalidoException {
-        SesionJugador sesion = sesiones.buscarPorToken(paquete.getMensaje().campo(0));
-        if (sesion != null) {
-            sesion.getCanal().confirmar(paquete.getMensaje().campoLargo(1));
-        }
+    private void enviarEvento(SesionJugador sesion, String tipo, String... datos) {
+        if (sesion == null || !sesion.estaConectado()) return;
+        StringBuilder texto = new StringBuilder("EVENTO;").append(tipo);
+        for (String dato : datos) texto.append(";").append(dato.replace(";", ","));
+        red.enviar(texto.toString(), sesion.getDireccion());
     }
 
-    private void enviarEvento(SesionJugador sesion, TipoEvento tipo, String... datos) {
-        if (sesion.estaConectado()) {
-            red.enviar(sesion.getCanal().encolar(tipo, datos), sesion.getDireccion());
-        }
+    private void difundirEvento(String tipo, String... datos) {
+        for (SesionJugador sesion : sesiones.conectados()) enviarEvento(sesion, tipo, datos);
     }
 
-    private void difundirEvento(TipoEvento tipo, String... datos) {
-        for (SesionJugador sesion : sesiones.conectadas()) {
-            enviarEvento(sesion, tipo, datos);
-        }
-    }
-
-    private void reenviarEventos(long ahora) {
-        for (SesionJugador sesion : sesiones.conectadas()) {
-            for (Mensaje mensaje : sesion.getCanal().paraReenviar(ahora)) {
-                red.enviar(mensaje, sesion.getDireccion());
-            }
-        }
-    }
-
-    private void desconectar(PaqueteRecibido paquete) throws MensajeInvalidoException {
-        SesionJugador sesion = sesiones.buscarPorToken(paquete.getMensaje().campo(0));
-        if (sesion != null) {
-            Registro.info("Jugador " + sesion.getNumero() + " salió de la partida");
-            liberar(sesion);
-        }
+    private void desconectar(ServidorUdp.Paquete paquete) {
+        SesionJugador sesion = sesiones.buscar(paquete.getOrigen());
+        if (sesion != null) liberar(sesion);
     }
 
     private void revisarDesconexiones(long ahora) {
-        for (SesionJugador sesion : sesiones.vencidas(ahora)) {
+        for (SesionJugador sesion : sesiones.vencidos(ahora, TIEMPO_SIN_RESPUESTA)) {
             Registro.aviso("Jugador " + sesion.getNumero() + " no responde hace "
-                + (Protocolo.TIEMPO_ESPERA_MILIS / 1000) + " segundos");
+                + (TIEMPO_SIN_RESPUESTA / 1000) + " segundos");
             perderConexion(sesion);
         }
-        for (SesionJugador sesion : sesiones.reservasVencidas(ahora)) {
+        for (SesionJugador sesion : sesiones.reservasVencidas(ahora, TIEMPO_RECONEXION)) {
             Registro.aviso("Jugador " + sesion.getNumero() + " no volvió a tiempo: se libera su lugar");
             liberar(sesion);
         }
@@ -294,17 +217,17 @@ public class ServidorJuego extends ApplicationAdapter {
             liberar(sesion);
             return;
         }
-        sesion.setConectado(false);
+        sesion.desconectar(System.currentTimeMillis());
         fase = FasePartida.ESPERANDO_JUGADOR;
-        difundirEvento(TipoEvento.JUGADOR_DESCONECTADO, String.valueOf(sesion.getNumero()));
+        difundirEvento("JUGADOR_DESCONECTADO", String.valueOf(sesion.getNumero()));
         Registro.aviso("La partida queda en espera: el jugador " + sesion.getNumero() + " puede volver hasta "
-            + (Protocolo.TIEMPO_RECONEXION_SERVIDOR_MILIS / 1000) + " segundos después de su último paquete");
+            + (TIEMPO_RECONEXION / 1000) + " segundos después de su último paquete");
     }
 
     private void liberar(SesionJugador sesion) {
         int numero = sesion.getNumero();
         sesion.liberar();
-        difundirEvento(TipoEvento.JUGADOR_DESCONECTADO, String.valueOf(numero));
+        difundirEvento("JUGADOR_DESCONECTADO", String.valueOf(numero));
         if (fase != FasePartida.SALA) {
             volverALaSala();
         }
@@ -316,7 +239,7 @@ public class ServidorJuego extends ApplicationAdapter {
         } else if (fase == FasePartida.TERMINADA && sesiones.todosListos()) {
             String anuncio = elegirSiguienteNivel();
             comenzarPartida();
-            difundirEvento(TipoEvento.AVISO, anuncio, "PEDIDO_COMPLETO");
+            difundirEvento("AVISO", anuncio, "PEDIDO_COMPLETO");
         }
     }
 
@@ -339,38 +262,38 @@ public class ServidorJuego extends ApplicationAdapter {
     }
 
     private void atenderPausas() {
-        for (SesionJugador sesion : sesiones.conectadas()) {
-            if (!sesion.consumirPedidoDePausa()) {
+        for (SesionJugador sesion : sesiones.conectados()) {
+            if (!sesion.consumirPausa()) {
                 continue;
             }
             if (fase == FasePartida.JUGANDO) {
                 fase = FasePartida.PAUSA;
-                difundirEvento(TipoEvento.AVISO, "El jugador " + sesion.getNumero() + " pausó la partida", "NINGUNO");
+                difundirEvento("AVISO", "El jugador " + sesion.getNumero() + " pausó la partida", "NINGUNO");
                 Registro.info("Jugador " + sesion.getNumero() + " pausó la partida");
             } else if (fase == FasePartida.PAUSA) {
                 fase = FasePartida.JUGANDO;
-                difundirEvento(TipoEvento.AVISO, "El jugador " + sesion.getNumero() + " reanudó la partida", "NINGUNO");
+                difundirEvento("AVISO", "El jugador " + sesion.getNumero() + " reanudó la partida", "NINGUNO");
                 Registro.info("Jugador " + sesion.getNumero() + " reanudó la partida");
             }
         }
     }
 
     private void simular(float delta) {
-        for (SesionJugador sesion : sesiones.todas()) {
+        for (SesionJugador sesion : sesiones.todos()) {
             partida.aplicarEntrada(sesion.getNumero(), sesion.getEjeX(), sesion.getEjeY(),
                 sesion.getContadorInteraccion());
         }
         partida.actualizar(delta);
         for (Aviso aviso : partida.retirarAvisos()) {
             if (aviso.getJugador() == 0) {
-                difundirEvento(TipoEvento.AVISO, aviso.getTexto(), aviso.getEfecto().name());
+                difundirEvento("AVISO", aviso.getTexto(), aviso.getEfecto().name());
             } else {
-                enviarEvento(sesiones.get(aviso.getJugador()), TipoEvento.AVISO, aviso.getTexto(), aviso.getEfecto().name());
+                enviarEvento(sesiones.get(aviso.getJugador()), "AVISO", aviso.getTexto(), aviso.getEfecto().name());
             }
         }
         if (partida.estaTerminada()) {
             fase = FasePartida.TERMINADA;
-            difundirEvento(TipoEvento.FIN_PARTIDA, partida.gano() ? "1" : "0", String.valueOf(partida.getPuntaje()));
+            difundirEvento("FIN_PARTIDA", partida.gano() ? "1" : "0", String.valueOf(partida.getPuntaje()));
             sesiones.reiniciarListos();
             Registro.info("Partida terminada. " + (partida.gano() ? "Ganaron" : "Perdieron")
                 + " el nivel " + nivel.getNumero() + " con " + partida.getPuntaje()
@@ -381,14 +304,14 @@ public class ServidorJuego extends ApplicationAdapter {
     private void comenzarPartida() {
         sesiones.reiniciarListos();
         int[] contadores = new int[Constantes.CANTIDAD_JUGADORES];
-        for (SesionJugador sesion : sesiones.todas()) {
+        for (SesionJugador sesion : sesiones.todos()) {
             contadores[sesion.getNumero() - 1] = sesion.getContadorInteraccion();
-            sesion.descartarPedidosDePausa();
+            sesion.reiniciarPausa();
         }
         descartarPartida();
         partida = new Partida(mapas[nivel.ordinal()], nivel, contadores);
         fase = FasePartida.JUGANDO;
-        difundirEvento(TipoEvento.INICIO_PARTIDA, String.valueOf(nivel.getNumero()), nivel.getNombre());
+        difundirEvento("INICIO_PARTIDA", String.valueOf(nivel.getNumero()), nivel.getNombre());
         Registro.info("Comienza el nivel " + nivel.getNumero() + " (" + nivel.getNombre()
             + ") con un mundo Box2D nuevo");
     }
@@ -410,24 +333,24 @@ public class ServidorJuego extends ApplicationAdapter {
     }
 
     private void difundirEstado() {
-        InstantaneaPartida instantanea = new InstantaneaPartida();
+        EstadoPartida instantanea = new EstadoPartida();
         instantanea.setSecuencia(++secuenciaEstado);
         instantanea.setFase(fase);
         instantanea.setNivel(nivel, puntajeAcumulado);
-        instantanea.setSegundosParaReconexion((int) (sesiones.milisParaReconexion(System.currentTimeMillis()) / 1000));
-        for (SesionJugador sesion : sesiones.todas()) {
+        instantanea.setSegundosParaReconexion((int) (sesiones.tiempoReconexion(System.currentTimeMillis(), TIEMPO_RECONEXION) / 1000));
+        for (SesionJugador sesion : sesiones.todos()) {
             instantanea.setJugador(sesion.getNumero(), sesion.estaConectado(), sesion.estaListo());
         }
         if (partida != null) {
             completarConLaPartida(instantanea);
         }
-        Mensaje mensaje = instantanea.aMensaje();
-        for (SesionJugador sesion : sesiones.conectadas()) {
+        String mensaje = instantanea.aTexto();
+        for (SesionJugador sesion : sesiones.conectados()) {
             red.enviar(mensaje, sesion.getDireccion());
         }
     }
 
-    private void completarConLaPartida(InstantaneaPartida instantanea) {
+    private void completarConLaPartida(EstadoPartida instantanea) {
         instantanea.setPartida(partida.getTiempoRestante(), partida.getPedidosCompletados(),
             partida.getPedidosFallidos(), partida.getPuntaje(), partida.gano());
         instantanea.setCaldera(partida.estaLaCalderaEncendida(), partida.estaElAguaCaliente(),
@@ -459,35 +382,25 @@ public class ServidorJuego extends ApplicationAdapter {
     }
 
     public void imprimirEstado() {
-        Registro.info("Fase: " + fase + " | Nivel: " + nivel.getNumero() + " | Ticks: " + ticks
-            + " | Recibidos: " + red.getPaquetesRecibidos()
-            + " | Enviados: " + red.getPaquetesEnviados()
-            + " | Descartados: " + red.getPaquetesDescartados()
-            + " | En cola: " + red.getPaquetesEnCola());
-        for (SesionJugador sesion : sesiones.todas()) {
-            String detalle = sesion.estaConectado()
-                ? sesion.getNombre() + " en " + sesion.getDireccion() + (sesion.estaListo() ? " (listo)" : "")
-                  + " | eventos sin confirmar: " + sesion.getCanal().getPendientes()
-                  + " | reenvíos: " + sesion.getCanal().getReenvios()
-                : "libre";
+        Registro.info("Fase: " + fase + " | Nivel: " + nivel.getNumero() + " | Ticks: " + ticks);
+        for (SesionJugador sesion : sesiones.todos()) {
+            String detalle = sesion.estaLibre()
+                ? "libre"
+                : sesion.getNombre() + " en " + sesion.getDireccion()
+                    + (sesion.estaConectado() ? " (conectado)" : " (reconectando)")
+                    + (sesion.estaListo() ? " (listo)" : "");
             Registro.info("Jugador " + sesion.getNumero() + ": " + detalle);
         }
-        if (partida == null) {
-            return;
-        }
-        Registro.info("Tiempo: " + Math.round(partida.getTiempoRestante()) + " s | Pedidos: "
-            + partida.getPedidosCompletados() + " | Fallos: " + partida.getPedidosFallidos()
-            + " | Puntaje: " + partida.getPuntaje());
-        for (int numero = 1; numero <= Constantes.CANTIDAD_JUGADORES; numero++) {
-            JugadorServidor jugador = partida.getJugador(numero);
-            Registro.info("Cuerpo del jugador " + numero + " en (" + Math.round(jugador.getCentroX()) + ", "
-                + Math.round(jugador.getCentroY()) + ") con " + jugador.getObjetoEnMano().getEtiqueta());
+        if (partida != null) {
+            Registro.info("Tiempo: " + Math.round(partida.getTiempoRestante()) + " s | Pedidos: "
+                + partida.getPedidosCompletados() + " | Fallos: " + partida.getPedidosFallidos()
+                + " | Puntaje: " + partida.getPuntaje());
         }
     }
 
     private void avisarCierre() {
-        Mensaje cierre = new Mensaje(TipoMensaje.DESCONECTAR, "El servidor se cerró");
-        for (SesionJugador sesion : sesiones.conectadas()) {
+        String cierre = "DESCONECTAR;El servidor se cerró";
+        for (SesionJugador sesion : sesiones.conectados()) {
             for (int i = 0; i < 3; i++) {
                 red.enviar(cierre, sesion.getDireccion());
             }

@@ -6,7 +6,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.math.Rectangle;
 
 import juego.chihiro.mundo.ObjetoEnMano;
-import juego.chihiro.red.InstantaneaPartida;
+import juego.chihiro.mundo.EstadoPartida;
 import juego.chihiro.utiles.Constantes;
 import juego.chihiro.utiles.Recursos;
 
@@ -30,7 +30,7 @@ public class Jugador extends Entidad {
         this.recursos = recursos;
     }
 
-    public void actualizar(float delta, InstantaneaPartida.DatosJugador datos) {
+    public void actualizar(float delta, EstadoPartida.DatosJugador datos) {
         conectado = datos.estaConectado();
         direccion = datos.getDireccion();
         objetoEnMano = datos.getObjeto();

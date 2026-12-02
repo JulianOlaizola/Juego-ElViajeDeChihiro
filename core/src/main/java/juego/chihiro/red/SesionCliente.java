@@ -1,245 +1,259 @@
 package juego.chihiro.red;
 
+import java.io.IOException;
+import java.net.DatagramPacket;
+import java.net.DatagramSocket;
 import java.net.InetSocketAddress;
 import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayDeque;
+import java.util.Queue;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 
+import juego.chihiro.mundo.EstadoPartida;
+import juego.chihiro.mundo.FasePartida;
+
 public class SesionCliente {
 
-    private final ClienteUdp cliente;
+    public static final int INTENTOS_CONEXION = 15;
+    private static final int TAMANIO_PAQUETE = 1024;
+    private static final long INTERVALO_ENTRADA = 50;
+    private static final long INTERVALO_REINTENTO = 1000;
+    private static final long TIEMPO_ESPERA = 5000;
+    private static final long TIEMPO_RECONEXION = 15000;
+
+    private final DatagramSocket socket;
+    private final Queue<Paquete> entrantes = new ArrayDeque<Paquete>();
+    private final Queue<String[]> eventos = new ArrayDeque<String[]>();
     private final String nombreJugador;
     private final String descripcionServidor;
-    private CompletableFuture<InetSocketAddress> resolucion;
-    private InetSocketAddress servidor;
+    private final Thread hiloRecepcion;
 
+    private volatile boolean activo = true;
+    private InetSocketAddress servidor;
+    private CompletableFuture<InetSocketAddress> resolucion;
     private EstadoConexion estado;
+    private EstadoPartida partida = new EstadoPartida();
+    private boolean hayEstado;
     private String motivo = "";
-    private String token = Protocolo.SIN_VALOR;
     private int numeroJugador;
     private int intentosConexion;
-    private long ultimoIntentoMilis;
-    private long ultimoPaqueteMilis;
-    private long ultimaEntradaMilis;
-    private long inicioReconexionMilis;
-    private long ultimoPingMilis;
-    private long latenciaMilis = -1;
-    private long secuenciaEntrada;
-    private InstantaneaPartida instantanea = new InstantaneaPartida();
-    private boolean hayInstantanea;
-    private final ReceptorEventos eventos = new ReceptorEventos();
-    private long instantaneasRecibidas;
-    private long instantaneasDescartadas;
-
-    private float ejeX;
-    private float ejeY;
     private int contadorInteraccion;
     private int contadorPausa;
+    private float ejeX;
+    private float ejeY;
     private boolean listo;
-
-    public SesionCliente(InetSocketAddress servidor, String descripcionServidor, String nombreJugador) throws SocketException {
-        this.cliente = new ClienteUdp();
-        this.servidor = servidor;
-        this.descripcionServidor = descripcionServidor;
-        this.nombreJugador = nombreJugador;
-        this.estado = EstadoConexion.CONECTANDO;
-    }
+    private long ultimoIntento;
+    private long ultimaEntrada;
+    private long ultimoPaquete;
+    private long inicioConexion;
+    private long inicioReconexion;
 
     public SesionCliente(DireccionServidor direccion, String nombreJugador) throws SocketException {
-        this.cliente = new ClienteUdp();
+        this.socket = new DatagramSocket();
         this.resolucion = direccion.resolver();
         this.descripcionServidor = direccion.toString();
         this.nombreJugador = nombreJugador;
         this.estado = EstadoConexion.RESOLVIENDO;
+        this.hiloRecepcion = iniciarReceptor();
+    }
+
+    private Thread iniciarReceptor() {
+        Thread hilo = new Thread(this::recibirPaquetes, "cliente-udp");
+        hilo.setDaemon(true);
+        hilo.start();
+        return hilo;
+    }
+
+    private void recibirPaquetes() {
+        byte[] buffer = new byte[TAMANIO_PAQUETE];
+        while (activo) {
+            DatagramPacket paquete = new DatagramPacket(buffer, buffer.length);
+            try {
+                socket.receive(paquete);
+                String texto = new String(paquete.getData(), 0, paquete.getLength(), StandardCharsets.UTF_8);
+                InetSocketAddress origen = new InetSocketAddress(paquete.getAddress(), paquete.getPort());
+                synchronized (entrantes) {
+                    entrantes.add(new Paquete(texto, origen));
+                }
+            } catch (SocketException e) {
+                if (!activo || socket.isClosed()) {
+                    break;
+                }
+            } catch (IOException e) {
+                if (!activo) {
+                    break;
+                }
+            }
+        }
     }
 
     public void actualizar() {
         long ahora = System.currentTimeMillis();
         if (estado == EstadoConexion.RESOLVIENDO) {
-            esperarResolucion(ahora);
+            resolverServidor(ahora);
             return;
         }
-        if (!sigueActiva()) {
-            return;
-        }
-        recibir(ahora);
+        recibir();
         if (estado == EstadoConexion.CONECTANDO) {
-            reintentarConexion(ahora);
+            intentarConexion(ahora, false);
         } else if (estado == EstadoConexion.CONECTADO) {
             enviarEntrada(ahora);
-            medirLatencia(ahora);
-            if (ahora - ultimoPaqueteMilis > Protocolo.TIEMPO_ESPERA_MILIS) {
+            if (ahora - ultimoPaquete > TIEMPO_ESPERA) {
                 estado = EstadoConexion.RECONECTANDO;
-                inicioReconexionMilis = ahora;
-                ultimoIntentoMilis = 0;
+                inicioReconexion = ahora;
+                ultimoIntento = 0;
                 motivo = "El servidor dejó de responder";
             }
         } else if (estado == EstadoConexion.RECONECTANDO) {
-            reintentarReconexion(ahora);
+            if (ahora - inicioReconexion > TIEMPO_RECONEXION) {
+                perder("No se pudo volver a conectar con el servidor");
+            } else {
+                intentarConexion(ahora, true);
+            }
         }
     }
 
-    private void esperarResolucion(long ahora) {
+    private void resolverServidor(long ahora) {
         if (!resolucion.isDone()) {
             return;
         }
         try {
             servidor = resolucion.join();
             estado = EstadoConexion.CONECTANDO;
-            ultimoIntentoMilis = 0;
-            reintentarConexion(ahora);
+            inicioConexion = ahora;
+            intentarConexion(ahora, false);
         } catch (CompletionException e) {
-            Throwable causa = e.getCause() != null ? e.getCause() : e;
+            Throwable causa = e.getCause() == null ? e : e.getCause();
             perder(causa.getMessage());
         }
     }
 
-    private void reintentarConexion(long ahora) {
-        if (ahora - ultimoIntentoMilis < Protocolo.INTERVALO_REINTENTO_CONEXION_MILIS) {
-            return;
-        }
-        if (intentosConexion >= Protocolo.INTENTOS_CONEXION) {
+    private void intentarConexion(long ahora, boolean reconexion) {
+        if (!reconexion && ahora - inicioConexion > INTENTOS_CONEXION * INTERVALO_REINTENTO) {
             perder("El servidor no respondió. Revisá la IP, el puerto y el firewall.");
             return;
         }
-        intentosConexion++;
-        ultimoIntentoMilis = ahora;
-        cliente.enviar(new Mensaje(TipoMensaje.CONECTAR, nombreJugador, token), servidor);
-    }
-
-    private void medirLatencia(long ahora) {
-        if (ahora - ultimoPingMilis < Protocolo.INTERVALO_PING_MILIS) {
-            return;
-        }
-        ultimoPingMilis = ahora;
-        cliente.enviar(new Mensaje(TipoMensaje.PING, String.valueOf(System.nanoTime())), servidor);
-    }
-
-    private void registrarPong(Mensaje pong) throws MensajeInvalidoException {
-        long medida = (System.nanoTime() - pong.campoLargo(0)) / 1_000_000L;
-        if (medida < 0) {
-            return;
-        }
-        latenciaMilis = latenciaMilis < 0 ? medida : (latenciaMilis * 3 + medida) / 4;
-    }
-
-    private void reintentarReconexion(long ahora) {
-        if (ahora - inicioReconexionMilis > Protocolo.TIEMPO_RECONEXION_CLIENTE_MILIS) {
-            perder("No se pudo volver a conectar con el servidor");
-            return;
-        }
-        if (ahora - ultimoIntentoMilis >= Protocolo.INTERVALO_REINTENTO_RECONEXION_MILIS) {
-            ultimoIntentoMilis = ahora;
-            cliente.enviar(new Mensaje(TipoMensaje.CONECTAR, nombreJugador, token), servidor);
+        if (ahora - ultimoIntento >= INTERVALO_REINTENTO) {
+            ultimoIntento = ahora;
+            intentosConexion++;
+            enviar("CONECTAR;" + nombreJugador);
         }
     }
 
-    private void recibir(long ahora) {
-        PaqueteRecibido paquete;
-        while ((paquete = cliente.siguiente()) != null) {
-            if (!paquete.getOrigen().equals(servidor)) {
+    private void recibir() {
+        while (true) {
+            Paquete paquete;
+            synchronized (entrantes) {
+                paquete = entrantes.poll();
+            }
+            if (paquete == null) {
+                return;
+            }
+            if (!paquete.origen.equals(servidor)) {
                 continue;
             }
-            ultimoPaqueteMilis = ahora;
-            try {
-                atender(paquete.getMensaje());
-            } catch (MensajeInvalidoException e) {
-                motivo = "Paquete inválido del servidor: " + e.getMessage();
-            }
+            ultimoPaquete = System.currentTimeMillis();
+            procesar(paquete.texto);
         }
     }
 
-    private void atender(Mensaje mensaje) throws MensajeInvalidoException {
-        switch (mensaje.tipo()) {
-            case BIENVENIDA:
-                String tokenNuevo = mensaje.campo(1);
-                if (!tokenNuevo.equals(token)) {
-                    eventos.reiniciar();
-                }
-                numeroJugador = mensaje.campoEntero(0);
-                token = tokenNuevo;
-                estado = EstadoConexion.CONECTADO;
-                motivo = "";
-                break;
-            case RECHAZO:
-                MotivoRechazo rechazo = MotivoRechazo.desdeTexto(mensaje.campo(0));
-                estado = EstadoConexion.RECHAZADO;
-                motivo = rechazo == null ? "El servidor rechazó la conexión" : rechazo.getDescripcion();
-                break;
-            case DESCONECTAR:
-                perder(mensaje.cantidadCampos() > 0 ? mensaje.campo(0) : "El servidor cerró la conexión");
-                break;
-            case ESTADO:
-                recibirInstantanea(InstantaneaPartida.desdeMensaje(mensaje));
-                break;
-            case PONG:
-                registrarPong(mensaje);
-                break;
-            case EVENTO:
-                EventoRed evento = EventoRed.desdeMensaje(mensaje);
-                cliente.enviar(new Mensaje(TipoMensaje.ACK, token, String.valueOf(evento.getId())), servidor);
-                eventos.recibir(evento);
-                break;
-            default:
-                break;
-        }
-    }
-
-    private void recibirInstantanea(InstantaneaPartida nueva) {
-        instantaneasRecibidas++;
-        if (hayInstantanea && nueva.getSecuencia() <= instantanea.getSecuencia()) {
-            instantaneasDescartadas++;
+    private void procesar(String texto) {
+        String[] campos = texto.split(";", -1);
+        if (campos.length == 0) {
             return;
         }
-        if (nueva.getFase() != instantanea.getFase()) {
-            listo = false;
+        try {
+            switch (campos[0]) {
+                case "OK":
+                    numeroJugador = Integer.parseInt(campos[1]);
+                    estado = EstadoConexion.CONECTADO;
+                    motivo = "";
+                    break;
+                case "RECHAZO":
+                    estado = EstadoConexion.RECHAZADO;
+                    motivo = campos.length > 1 ? descripcionRechazo(campos[1]) : "El servidor rechazó la conexión";
+                    break;
+                case "DESCONECTAR":
+                    perder(campos.length > 1 ? campos[1] : "El servidor cerró la conexión");
+                    break;
+                case "ESTADO":
+                    EstadoPartida nuevo = EstadoPartida.desdeTexto(texto);
+                    if (!hayEstado || nuevo.getSecuencia() > partida.getSecuencia()) {
+                        if (hayEstado && nuevo.getFase() != partida.getFase()) {
+                            listo = false;
+                        }
+                        partida = nuevo;
+                        hayEstado = true;
+                    }
+                    break;
+                case "EVENTO":
+                    recibirEvento(campos);
+                    break;
+                default:
+                    break;
+            }
+        } catch (RuntimeException e) {
+            motivo = "El servidor envió un mensaje inválido";
         }
-        instantanea = nueva;
-        hayInstantanea = true;
+    }
+
+    private void recibirEvento(String[] campos) {
+        if (campos.length >= 2) {
+            eventos.add(campos);
+        }
+    }
+
+    private String descripcionRechazo(String motivo) {
+        switch (motivo) {
+            case "SALA_LLENA":
+                return "La partida ya tiene dos jugadores";
+            case "PARTIDA_EN_CURSO":
+                return "La partida ya empezó";
+            default:
+                return "El servidor rechazó la conexión: " + motivo;
+        }
     }
 
     private void enviarEntrada(long ahora) {
-        if (ahora - ultimaEntradaMilis < Protocolo.INTERVALO_ENTRADA_MILIS) {
+        if (ahora - ultimaEntrada < INTERVALO_ENTRADA) {
             return;
         }
-        ultimaEntradaMilis = ahora;
-        secuenciaEntrada++;
-        cliente.enviar(new Mensaje(TipoMensaje.ENTRADA,
-                token,
-                String.valueOf(secuenciaEntrada),
-                String.valueOf(ejeX),
-                String.valueOf(ejeY),
-                String.valueOf(contadorInteraccion),
-                String.valueOf(contadorPausa),
-                InstantaneaPartida.bandera(listo)), servidor);
+        ultimaEntrada = ahora;
+        enviar("ENTRADA;" + ejeX + ";" + ejeY + ";" + contadorInteraccion + ";"
+            + contadorPausa + ";" + (listo ? "1" : "0"));
+    }
+
+    private boolean enviar(String texto) {
+        if (!activo || servidor == null) {
+            return false;
+        }
+        byte[] datos = texto.getBytes(StandardCharsets.UTF_8);
+        if (datos.length > TAMANIO_PAQUETE) {
+            return false;
+        }
+        try {
+            socket.send(new DatagramPacket(datos, datos.length, servidor));
+            return true;
+        } catch (IOException e) {
+            motivo = "No se pudo enviar el mensaje";
+            return false;
+        }
     }
 
     private void perder(String causa) {
         estado = EstadoConexion.PERDIDA;
-        motivo = causa == null ? "Error de red desconocido" : causa;
-    }
-
-    private boolean sigueActiva() {
-        return estado == EstadoConexion.CONECTANDO
-            || estado == EstadoConexion.CONECTADO
-            || estado == EstadoConexion.RECONECTANDO;
+        motivo = causa == null ? "Se perdió la conexión" : causa;
     }
 
     public boolean estaEnPartida() {
         return estado == EstadoConexion.CONECTADO || estado == EstadoConexion.RECONECTANDO;
     }
 
-    public int segundosReconectando() {
-        if (estado != EstadoConexion.RECONECTANDO) {
-            return 0;
-        }
-        long restante = Protocolo.TIEMPO_RECONEXION_CLIENTE_MILIS - (System.currentTimeMillis() - inicioReconexionMilis);
-        return (int) Math.max(0, restante / 1000);
-    }
-
     public void setEjes(float x, float y) {
-        ejeX = x;
-        ejeY = y;
+        ejeX = Math.max(-1f, Math.min(1f, x));
+        ejeY = Math.max(-1f, Math.min(1f, y));
     }
 
     public void pulsarInteraccion() {
@@ -258,14 +272,27 @@ public class SesionCliente {
         return listo;
     }
 
+    public String[] siguienteEvento() {
+        return eventos.poll();
+    }
+
     public void cerrar() {
-        if (estaEnPartida() && servidor != null) {
-            for (int i = 0; i < 3; i++) {
-                cliente.enviar(new Mensaje(TipoMensaje.DESCONECTAR, token), servidor);
+        if (!activo) {
+            return;
+        }
+        if (estado == EstadoConexion.CONECTADO || estado == EstadoConexion.RECONECTANDO) {
+            enviar("DESCONECTAR");
+        }
+        activo = false;
+        estado = EstadoConexion.CERRADA;
+        socket.close();
+        if (Thread.currentThread() != hiloRecepcion) {
+            try {
+                hiloRecepcion.join(500);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
             }
         }
-        estado = EstadoConexion.CERRADA;
-        cliente.cerrar();
     }
 
     public EstadoConexion getEstado() {
@@ -284,35 +311,32 @@ public class SesionCliente {
         return descripcionServidor;
     }
 
-    public InstantaneaPartida getInstantanea() {
-        return instantanea;
+    public EstadoPartida getEstadoPartida() {
+        return partida;
     }
 
-    public boolean tieneInstantanea() {
-        return hayInstantanea;
+    public boolean tieneEstado() {
+        return hayEstado;
     }
 
-    public long getLatenciaMilis() {
-        return latenciaMilis;
-    }
-
-    public EventoRed siguienteEvento() {
-        return eventos.siguiente();
-    }
-
-    public long getEventosDuplicados() {
-        return eventos.getDuplicados();
-    }
-
-    public long getInstantaneasRecibidas() {
-        return instantaneasRecibidas;
-    }
-
-    public long getInstantaneasDescartadas() {
-        return instantaneasDescartadas;
+    public int segundosReconectando() {
+        if (estado != EstadoConexion.RECONECTANDO) {
+            return 0;
+        }
+        return (int) Math.max(0, (TIEMPO_RECONEXION - (System.currentTimeMillis() - inicioReconexion)) / 1000);
     }
 
     public int getIntentosConexion() {
         return intentosConexion;
+    }
+
+    private static class Paquete {
+        private final String texto;
+        private final InetSocketAddress origen;
+
+        private Paquete(String texto, InetSocketAddress origen) {
+            this.texto = texto;
+            this.origen = origen;
+        }
     }
 }

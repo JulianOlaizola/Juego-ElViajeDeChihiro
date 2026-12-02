@@ -9,7 +9,7 @@ import com.badlogic.gdx.math.MathUtils;
 import com.badlogic.gdx.utils.Disposable;
 import com.badlogic.gdx.utils.ObjectMap;
 
-import juego.chihiro.red.Efecto;
+
 import juego.chihiro.utiles.Constantes;
 
 public class AdministradorAudio implements Disposable {

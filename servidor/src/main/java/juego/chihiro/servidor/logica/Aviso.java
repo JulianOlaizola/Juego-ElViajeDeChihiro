@@ -1,6 +1,6 @@
 package juego.chihiro.servidor.logica;
 
-import juego.chihiro.red.Efecto;
+import juego.chihiro.audio.Efecto;
 
 public class Aviso {
 

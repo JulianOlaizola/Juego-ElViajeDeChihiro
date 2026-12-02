@@ -5,7 +5,6 @@ import java.net.SocketException;
 import com.badlogic.gdx.backends.headless.HeadlessApplication;
 import com.badlogic.gdx.backends.headless.HeadlessApplicationConfiguration;
 
-import juego.chihiro.red.Protocolo;
 
 public final class ServidorLauncher {
 
@@ -18,10 +17,12 @@ public final class ServidorLauncher {
     }
 
     public static void main(String[] args) {
-        Protocolo.preferirIPv4();
         int puerto;
         try {
-            puerto = args.length > 0 ? Protocolo.leerPuerto(args[0]) : Protocolo.PUERTO_POR_DEFECTO;
+            puerto = args.length > 0 ? Integer.parseInt(args[0]) : 7777;
+            if (puerto < 1024 || puerto > 65535) {
+                throw new IllegalArgumentException("El puerto debe estar entre 1024 y 65535");
+            }
         } catch (IllegalArgumentException e) {
             Registro.error(e.getMessage() + ". Uso: java -jar ElViajeDeChihiro-Servidor.jar [puerto]", null);
             System.exit(SALIDA_ARGUMENTO_INVALIDO);
