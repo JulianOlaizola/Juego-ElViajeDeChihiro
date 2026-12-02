@@ -1,4 +1,4 @@
-package juego.chihiro.servidor.logica;
+package juego.chihiro.red;
 
 import juego.chihiro.audio.Efecto;
 
@@ -12,6 +12,15 @@ public class Aviso {
         this.jugador = jugador;
         this.texto = texto;
         this.efecto = efecto;
+    }
+
+    public String aTexto() {
+        return Protocolo.AVISO + Protocolo.SEPARADOR + efecto.ordinal() + Protocolo.SEPARADOR + texto;
+    }
+
+    public static Aviso desdeTexto(String mensaje) {
+        String[] partes = mensaje.split(Protocolo.SEPARADOR, 3);
+        return new Aviso(0, partes[2], Efecto.values()[Integer.parseInt(partes[1])]);
     }
 
     public int getJugador() {

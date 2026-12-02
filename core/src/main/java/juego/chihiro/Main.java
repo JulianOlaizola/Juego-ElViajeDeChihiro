@@ -13,7 +13,7 @@ import juego.chihiro.audio.AdministradorAudio;
 import juego.chihiro.entradas.Accion;
 import juego.chihiro.entradas.ControladorEntradas;
 import juego.chihiro.pantallas.PantallaCarga;
-import juego.chihiro.red.SesionCliente;
+import juego.chihiro.red.ClienteRed;
 import juego.chihiro.utiles.Recursos;
 
 public class Main extends Game {
@@ -23,7 +23,7 @@ public class Main extends Game {
     private AdministradorAudio audio;
     private Recursos recursos;
     private String ultimaDireccion;
-    private SesionCliente sesion;
+    private ClienteRed cliente;
 
     public Main(String direccionInicial) {
         this.ultimaDireccion = direccionInicial;
@@ -89,19 +89,19 @@ public class Main extends Game {
         return recursos;
     }
 
-    public void iniciarSesion(SesionCliente nueva) {
-        cerrarSesion();
-        sesion = nueva;
+    public void iniciarCliente(ClienteRed nuevo) {
+        cerrarCliente();
+        cliente = nuevo;
     }
 
-    public SesionCliente getSesion() {
-        return sesion;
+    public ClienteRed getCliente() {
+        return cliente;
     }
 
-    public void cerrarSesion() {
-        if (sesion != null) {
-            sesion.cerrar();
-            sesion = null;
+    public void cerrarCliente() {
+        if (cliente != null) {
+            cliente.cerrar();
+            cliente = null;
         }
     }
 
@@ -115,7 +115,7 @@ public class Main extends Game {
 
     @Override
     public void dispose() {
-        cerrarSesion();
+        cerrarCliente();
         super.dispose();
         if (getScreen() != null) {
             getScreen().dispose();

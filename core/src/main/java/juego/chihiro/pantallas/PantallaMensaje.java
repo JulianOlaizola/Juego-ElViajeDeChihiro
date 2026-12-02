@@ -18,7 +18,7 @@ public class PantallaMensaje extends PantallaBase {
 
     @Override
     public void show() {
-        juego.cerrarSesion();
+        juego.cerrarCliente();
     }
 
     @Override

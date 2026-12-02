@@ -1,73 +1,70 @@
 package juego.chihiro.pantallas;
 
+import java.net.InetAddress;
 import java.net.SocketException;
+import java.net.UnknownHostException;
 
 import com.badlogic.gdx.graphics.Color;
 import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 
 import juego.chihiro.Main;
 import juego.chihiro.entradas.Accion;
-import juego.chihiro.red.DireccionServidor;
+import juego.chihiro.red.ClienteRed;
 import juego.chihiro.red.EstadoConexion;
-import juego.chihiro.red.SesionCliente;
+import juego.chihiro.red.Protocolo;
 
 public class PantallaConexion extends PantallaBase {
-    private final String descripcion;
-    private SesionCliente sesion;
+    private final String direccion;
+    private ClienteRed cliente;
     private String error = "";
 
-    public PantallaConexion(Main juego, DireccionServidor direccion) {
+    public PantallaConexion(Main juego, String direccion) {
         super(juego);
-        this.descripcion = direccion.toString();
+        this.direccion = direccion;
         try {
-            sesion = new SesionCliente(direccion, nombreDelJugador());
-            juego.iniciarSesion(sesion);
+            cliente = new ClienteRed(InetAddress.getByName(direccion));
+            juego.iniciarCliente(cliente);
+        } catch (UnknownHostException e) {
+            error = "No se encontró la dirección " + direccion;
         } catch (SocketException e) {
             error = "No se pudo abrir la red: " + e.getMessage();
         }
     }
 
-    static String nombreDelJugador() {
-        String usuario = System.getProperty("user.name", "");
-        return usuario.isBlank() ? "Jugador" : usuario;
-    }
-
     @Override
     public void render(float delta) {
         juego.atenderControlesDeAudio();
-        boolean fallo = sesion == null
-            || sesion.getEstado() == EstadoConexion.PERDIDA
-            || sesion.getEstado() == EstadoConexion.RECHAZADO;
+        if (cliente != null) {
+            cliente.actualizar();
+            if (cliente.getEstado() == EstadoConexion.CONECTADO) {
+                juego.cambiarPantalla(new PantallaSala(juego));
+                return;
+            }
+            if (cliente.getEstado() == EstadoConexion.FALLIDA) {
+                error = cliente.getMotivo();
+            }
+        }
+        boolean fallo = !error.isEmpty();
         if (entradas.consumir(Accion.VOLVER) || (fallo && entradas.consumir(Accion.CONFIRMAR))) {
             juego.cambiarPantalla(new PantallaMenu(juego));
             return;
         }
         entradas.limpiarAcciones();
-        if (sesion != null) {
-            sesion.actualizar();
-            if (sesion.getEstado() == EstadoConexion.CONECTADO) {
-                juego.cambiarPantalla(new PantallaSala(juego));
-                return;
-            }
-            if (fallo) {
-                error = sesion.getMotivo();
-            }
-        }
         dibujar();
     }
 
     private void dibujar() {
         SpriteBatch batch = comenzarDibujo();
         titulo(batch, "Conectando");
-        linea(batch, recursos.getFuenteMedia(), descripcion, 340f, Color.WHITE);
+        String destino = direccion.equals(Protocolo.BROADCAST) ? "Buscando un servidor en la red local" : direccion;
+        linea(batch, recursos.getFuenteMedia(), destino, 340f, Color.WHITE);
         if (!error.isEmpty()) {
             linea(batch, recursos.getFuenteMedia(), error, 280f, Color.RED);
             pie(batch, "ENTER o ESC para volver al menú");
         } else {
-            String detalle = sesion.getEstado() == EstadoConexion.RESOLVIENDO
-                ? "Buscando la dirección..."
-                : "Esperando respuesta (intento " + sesion.getIntentosConexion() + " de " + SesionCliente.INTENTOS_CONEXION + ")";
-            linea(batch, recursos.getFuenteMedia(), detalle, 280f, Color.LIGHT_GRAY);
+            linea(batch, recursos.getFuenteMedia(),
+                "Esperando respuesta (intento " + cliente.getIntentos() + " de " + Protocolo.INTENTOS_CONEXION + ")",
+                280f, Color.LIGHT_GRAY);
             pie(batch, "ESC para cancelar");
         }
         batch.end();

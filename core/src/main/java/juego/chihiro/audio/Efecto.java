@@ -6,13 +6,5 @@ public enum Efecto {
     ENTREGAR,
     PEDIDO_COMPLETO,
     ERROR,
-    LIMPIAR;
-
-    public static Efecto desdeTexto(String texto) {
-        try {
-            return valueOf(texto);
-        } catch (IllegalArgumentException | NullPointerException e) {
-            return NINGUNO;
-        }
-    }
+    LIMPIAR
 }

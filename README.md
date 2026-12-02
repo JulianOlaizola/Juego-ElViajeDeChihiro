@@ -1,111 +1,186 @@
 # El viaje de Chihiro: Caos en la Casa de Baños
 
-Videojuego cooperativo en red para dos jugadores, desarrollado con Java y LibGDX como trabajo final de Laboratorio y Programación.
+Videojuego cooperativo **en red** para 2 jugadores, vista top-down 2D, inspirado en Overcooked y ambientado en la Casa de Baños (Aburaya) de la película "El viaje de Chihiro". Trabajo final de Laboratorio y Programación (6to año), E.T. N.° 35 "Ing. E. Latzina".
 
-## Cómo se juega
+* * *
 
-Dos jugadores atienden a los espíritus de la casa de baños: preparan agua caliente, reúnen ingredientes, cumplen pedidos y limpian las tinas. El servidor controla las reglas y la simulación; los clientes muestran el mundo y envían los controles.
+## 👥 Integrantes
 
-## Red: implementación simple
+- Alejandro Almazán
+- Santiago Guerra Milhem
+- Julián Olaizola
 
-Hay tres aplicaciones: un servidor y dos clientes. La comunicación es UDP con las clases estándar de Java.
+* * *
 
-- El servidor escucha en el puerto 7777.
-- Cada cliente abre un puerto UDP automático.
-- El cliente se conecta escribiendo la IP del servidor. No hay broadcast ni búsqueda automática.
-- Los mensajes son texto UTF-8 separado por punto y coma.
-- Cada aplicación tiene un hilo receptor. El hilo solamente recibe paquetes y los coloca en una cola; el hilo principal procesa la cola.
-- El servidor calcula movimiento, colisiones, pedidos, tinas, caldera, tiempo y puntaje.
-- El cliente envía los ejes de movimiento y contadores de acciones cada 50 ms.
-- El servidor envía el estado de la partida 20 veces por segundo.
-- La conexión se identifica por la IP y el puerto de origen del cliente. No se utilizan tokens, ACK ni secuencias de entrada.
-- Si el servidor deja de recibir paquetes durante 5 segundos, considera desconectado al jugador y reserva su lugar durante 15 segundos. Para volver, el cliente debe reconectarse desde el mismo socket.
+## 🎮 De qué trata
 
-UDP no garantiza la entrega de paquetes. El estado se actualiza continuamente, pero los eventos son mensajes de una sola transmisión: un aviso aislado puede perderse.
+Dos jugadores, cada uno en su computadora, atienden juntos a los espíritus que llegan a la casa de baños. Hay que prepararles el baño (buscar las sales en el almacén, encender la caldera y llevar el agua caliente en baldes), cumplir los pedidos a tiempo y limpiar las tinas para el próximo cliente. Los jugadores se pueden pasar lo que llevan en la mano para repartirse el trabajo.
 
-## Clases principales de red
+**El turno se gana** atendiendo 5 pedidos antes de que se terminen los 3 minutos. **El turno se pierde** si se van 3 espíritus sin ser atendidos o si se acaba el tiempo. Al terminar, los dos pueden votar la revancha sin cerrar el juego.
 
-| Clase | Responsabilidad |
-|---|---|
-| `SesionCliente` | Socket del cliente, hilo receptor, conexión y entradas |
-| `DireccionServidor` | Interpreta la IP y el puerto ingresados |
-| `EstadoConexion` | Estados de conexión del cliente |
-| `ServidorUdp` | Socket del servidor, hilo receptor y cola |
-| `GestorSesiones` | Administra las dos plazas de jugador |
-| `SesionJugador` | Guarda dirección, controles y actividad de un jugador |
-| `EstadoPartida` | Modelo compartido que serializa el estado del juego |
+* * *
 
-La simulación no pertenece a la red: está en `servidor/.../logica` y `servidor/.../fisica`. La pantalla y el HUD leen `EstadoPartida`.
+## 🌐 Cómo funciona la red
 
-## Mensajes UDP
+- **Tres programas:** un servidor y dos clientes, en tres computadoras de la misma red local.
+- **Solo UDP**, con `DatagramSocket` y `DatagramPacket`. No se usa TCP.
+- **Mensajes de texto** con `:` como separador (`MOVER:1:0`, `LISTO`, `ESTADO:...`), leídos con `.trim()` y `split(":")`.
+- **Servidor autoritativo:** el servidor corre Box2D, las reglas, los pedidos, el tiempo y el puntaje. Los clientes mandan sus teclas y dibujan lo que reciben.
+- **Un hilo receptor** (`HiloUdp`, un `Thread` con `run()`) en cada lado: solo recibe y deja los paquetes en una cola; el juego los procesa sin bloquearse.
+- **Puerto fijo** (7777) en el servidor y automático en el cliente.
+- **Conexión:** el cliente manda `CONECTAR` cada segundo (hasta 15 veces) al broadcast o a la IP escrita; el servidor responde `OK:número` o `LLENO`.
+- **Caídas:** si un lado deja de recibir mensajes durante 5 segundos, da por perdido al otro.
 
-| Mensaje | Dirección | Contenido |
+La explicación completa está en la Wiki, sección [Documentación de red](https://github.com/JulianOlaizola/Juego-ElViajeDeChihiro/wiki/Documentacion-de-red), y en la carpeta [`docs/wiki`](docs/wiki).
+
+* * *
+
+## ✅ Requisitos técnicos y dónde están resueltos
+
+| Requisito | Cómo quedó resuelto | Dónde mirarlo |
 |---|---|---|
-| `CONECTAR` | Cliente → servidor | Nombre del jugador |
-| `OK` | Servidor → cliente | Número de jugador |
-| `RECHAZO` | Servidor → cliente | Motivo |
-| `ENTRADA` | Cliente → servidor | Ejes, contador de interacciones, pausas y listo |
-| `ESTADO` | Servidor → clientes | Estado completo de la partida |
-| `EVENTO` | Servidor → clientes | Tipo y datos de un aviso |
-| `DESCONECTAR` | Ambos sentidos | Motivo opcional |
+| **Sockets UDP** | Un `HiloUdp` por lado con su `DatagramSocket`. Protocolo de texto simple | `core/.../red/HiloUdp.java`, `Protocolo.java`, `ClienteRed.java`, `servidor/.../ServidorJuego.java` |
+| **Hilos sin bloquear el render** | `receive()` corre en un hilo daemon que deja los paquetes en una `ConcurrentLinkedQueue`; el bucle los saca con `poll()` | `HiloUdp`, `ServidorJuego.procesarPaquetes()`, `ClienteRed.actualizar()` |
+| **Sincronización de posiciones** | `ESTADO` 20 veces por segundo con todo lo que hay que dibujar; el cliente interpola | `core/.../red/EstadoJuego.java`, `ClienteRed`, `entidades/Jugador.java` |
+| **Box2D solo en el servidor** | Mundo sin gravedad, paredes estáticas, objetos como sensores y jugadores dinámicos, a paso fijo de 1/60 s. El cliente no depende de Box2D | `servidor/.../fisica/MundoFisico.java`, `servidor/.../logica/Partida.java` |
+| **Clientes que solo renderizan** | La pantalla de juego manda ejes y acciones, y dibuja el último estado | `core/.../pantallas/PantallaJuego.java` |
+| **Búsqueda por broadcast** | `CONECTAR` a 255.255.255.255; el servidor responde `OK` y el cliente guarda su IP | `core/.../red/ClienteRed.java` |
+| **Puerto ocupado** | Si el puerto 7777 está en uso, el servidor avisa y se cierra | `servidor/.../ServidorLauncher.java` |
+| **Desconexiones** | Tiempo de espera de 5 s en los dos lados; si cae un jugador, la partida vuelve a la sala | `ServidorJuego.revisarJugadoresCaidos()`, `ClienteRed.revisarServidor()` |
+| **Nueva partida sin cerrar la aplicación** | Revancha votada por los dos jugadores; el servidor crea una partida y un mundo Box2D nuevos | `ServidorJuego.actualizarFase()` |
+| **Ejecutables `.jar`** | `gradlew jars` genera cliente y servidor con todo adentro | `build.gradle`, carpeta `entrega/` |
 
-Ejemplo:
+`core/...` es `core/src/main/java/juego/chihiro` y `servidor/...` es `servidor/src/main/java/juego/chihiro/servidor`.
 
-    CONECTAR;Jugador
-    OK;1
-    ENTRADA;1.0;0.0;4;1;0
-    DESCONECTAR
+* * *
 
-## Controles
+## 🕹️ Controles
 
-- Movimiento: W, A, S, D o flechas.
-- Interactuar: E o SHIFT derecho.
-- Pausa: P o ESC.
-- Confirmar, listo y votar: ENTER.
-- Audio: M para silenciar; + y - para volumen.
-- Depuración: F1.
+```
+Moverse          W A S D  o  flechas
+Interactuar      E  o  SHIFT derecho
+Pausa            P o ESC (se pausa para los dos)
+Confirmar        ENTER (también "listo" y "revancha")
+Volver al menú   ENTER desde la pausa, ESC en el resultado o en la sala
+Audio            M silencia, + / - volumen
+Depuración       F1 muestra colisiones y zonas de interacción
+```
 
-## Compilar
+**Cómo se atiende un pedido:**
 
-Requisitos: JDK 17 o superior. El proyecto incluye Gradle Wrapper.
+1. Encender la caldera y esperar unos segundos a que el agua se caliente.
+2. Juntar sales en el almacén y llenar un balde en la caldera.
+3. Entregar las dos cosas en la tina que tiene el espíritu esperando.
+4. La tina queda sucia: limpiarla y tirar la suciedad en el depósito.
 
-Windows:
+Mirando al compañero y apretando E, le pasás lo que llevás o se lo sacás.
 
-    gradlew.bat jars
+* * *
 
-Linux o macOS:
+## ⚙️ Cómo compilar y ejecutar
 
-    ./gradlew jars
+Requisitos: JDK 17 o superior y Git. No hace falta instalar Gradle.
 
-Los ejecutables se copian en `entrega/`.
+```
+git clone https://github.com/JulianOlaizola/Juego-ElViajeDeChihiro.git
+cd Juego-ElViajeDeChihiro
+gradlew.bat jars
+```
 
-## Ejecutar
+En Linux o macOS: `./gradlew jars`. Los ejecutables quedan en `entrega/`.
 
-En una computadora, iniciar el servidor:
+**Servidor** (en una computadora):
 
-    java -jar ElViajeDeChihiro-Servidor.jar
+```
+java -jar ElViajeDeChihiro-Servidor.jar
+```
 
-Para usar otro puerto:
+Muestra las IP de la computadora. Comandos: `estado`, `ip`, `terminar`, `ayuda`, `salir`.
 
-    java -jar ElViajeDeChihiro-Servidor.jar 7778
+**Cliente** (en cada una de las otras dos):
 
-En las otras dos computadoras, iniciar el cliente:
+```
+java -jar ElViajeDeChihiro-Cliente.jar [ip-del-servidor]
+```
 
-    java -jar ElViajeDeChihiro-Cliente.jar
+Desde el menú: **Buscar partida en la red** o **Conectar por IP**. En la sala de espera, ENTER cuando estés listo.
 
-En el menú, elegir **Jugar en red** e ingresar la IP que muestra el servidor. Si se usa un puerto alternativo, escribir `IP:puerto`.
+La primera vez, Windows pregunta por el firewall: hay que **permitir Java en redes privadas** en las tres computadoras.
 
-Para probar en una sola computadora, usar `127.0.0.1` en los dos clientes. El firewall debe permitir Java en redes privadas.
+Durante el desarrollo: `gradlew.bat servidor:run` y `gradlew.bat lwjgl3:run`.
 
-## Tecnologías
+* * *
 
-- Java 17
-- LibGDX
-- Box2D en el servidor
-- DatagramSocket y DatagramPacket de Java
-- Gradle Wrapper
-- Tiled Map Editor
+## 🛠️ Tecnologías
 
-## Documentación
+- **Lenguaje:** Java 17 (LTS)
+- **Framework:** LibGDX 1.14.2 (backend LWJGL3 para el cliente, headless para el servidor)
+- **Física:** Box2D (gdx-box2d), solo en el servidor
+- **Red:** sockets UDP de Java (`DatagramSocket`), modelo cliente-servidor
+- **Build:** Gradle 9.6.1 (incluido en el wrapper)
+- **Mapas:** Tiled Map Editor (`.tmx`)
 
-La carpeta `docs/wiki` explica la arquitectura, el protocolo, los hilos, el manejo de desconexiones y los pasos para ejecutar el juego.
+* * *
+
+## 📁 Estructura del proyecto
+
+```
+Juego-ElViajeDeChihiro/
+├── assets/                  mapa de Tiled, imágenes, audio y tipografía
+├── core/src/main/java/juego/chihiro/
+│   ├── Main.java            Game: assets, entradas, audio y cliente de red
+│   ├── audio/               AdministradorAudio
+│   ├── entidades/           Jugador y Espiritu (solo se dibujan)
+│   ├── entradas/            Accion, ControladorEntradas
+│   ├── hud/                 Hud
+│   ├── mundo/               mapa para dibujar, tipos de objetos y de tinas
+│   ├── pantallas/           carga, menú, conexión, sala, juego y mensajes
+│   ├── red/                 protocolo, hilo UDP, cliente y estado del juego
+│   └── utiles/              Constantes, Recursos, DepuradorColisiones
+├── servidor/src/main/java/juego/chihiro/servidor/
+│   ├── ServidorLauncher     main del servidor
+│   ├── JugadorConectado     IP, puerto y datos de cada jugador
+│   ├── ServidorJuego        mensajes y bucle de 60 ticks
+│   ├── fisica/              mapa sin gráficos y mundo Box2D
+│   └── logica/              partida, jugadores, tinas y pedidos
+├── lwjgl3/                  launcher de escritorio del cliente
+├── scripts/                 .bat y .sh para ejecutar los .jar
+└── docs/
+    ├── propuesta/           figuras de la propuesta
+    └── wiki/                documentación de red
+```
+
+* * *
+
+## 🎥 Videos
+
+- **Segunda pre-entrega (prototipo local):** https://www.youtube.com/watch?v=utll0ygc8ck
+
+* * *
+
+## 📖 Wiki
+
+- [Propuesta del proyecto](https://github.com/JulianOlaizola/Juego-ElViajeDeChihiro/wiki/Propuesta-del-Proyecto)
+- [Documentación de red](https://github.com/JulianOlaizola/Juego-ElViajeDeChihiro/wiki/Documentacion-de-red)
+
+* * *
+
+## 📌 Estado actual
+
+**Versión 1.0.0: entrega final.** El juego se juega en red entre tres computadoras: un servidor y dos clientes. Incluye todo el alcance mínimo de la propuesta.
+
+Del alcance deseable quedan pendientes: más niveles, el Espíritu del Hedor, más variedad de pedidos y los recursos gráficos y sonoros definitivos.
+
+* * *
+
+## 📝 Historial de cambios
+
+Los cambios de cada versión están en [CHANGELOG.md](CHANGELOG.md), con el formato Keep a Changelog y versionado semántico.
+
+* * *
+
+## ⚠️ Nota sobre los recursos
+
+Los gráficos y sonidos son **placeholders** generados por nosotros. La tipografía es Liberation Sans, distribuida bajo licencia SIL Open Font License. `StartupHelper.java` (launcher de escritorio) es código de la plantilla de libGDX bajo licencia Apache 2.0 y conserva su aviso de licencia.
+
+"El viaje de Chihiro" y la Casa de Baños Aburaya son propiedad de Studio Ghibli. Este es un proyecto académico sin fines de lucro, inspirado en la película, que no utiliza ni distribuye recursos originales de la obra.

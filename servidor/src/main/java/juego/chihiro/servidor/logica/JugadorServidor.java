@@ -14,7 +14,6 @@ public class JugadorServidor {
     private final int numero;
     private final Rectangle zonaInteraccion = new Rectangle();
     private Body cuerpo;
-    private int ultimoContadorInteraccion;
     private Direccion direccion = Direccion.ABAJO;
     private ObjetoEnMano objetoEnMano = ObjetoEnMano.NADA;
     private float ejeX;
@@ -63,19 +62,6 @@ public class JugadorServidor {
         if (cuerpo != null) {
             cuerpo.setLinearVelocity(0f, 0f);
         }
-    }
-
-    public int interaccionesPendientes(int contadorRecibido, int maximo) {
-        int nuevas = contadorRecibido - ultimoContadorInteraccion;
-        ultimoContadorInteraccion = contadorRecibido;
-        if (nuevas < 0) {
-            return 0;
-        }
-        return Math.min(nuevas, maximo);
-    }
-
-    public void sincronizarContador(int contadorRecibido) {
-        ultimoContadorInteraccion = contadorRecibido;
     }
 
     public Rectangle getZonaInteraccion() {

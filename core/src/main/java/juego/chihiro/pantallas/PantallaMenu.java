@@ -13,12 +13,13 @@ import com.badlogic.gdx.utils.viewport.Viewport;
 import juego.chihiro.Main;
 import juego.chihiro.entradas.Accion;
 import juego.chihiro.entradas.ControladorEntradas;
+import juego.chihiro.red.Protocolo;
 import juego.chihiro.utiles.Constantes;
 import juego.chihiro.utiles.Recursos;
 
 public class PantallaMenu extends ScreenAdapter {
     private static final String[] OPCIONES = {
-        "Jugar en red", "Instrucciones", "Salir"
+        "Buscar partida en la red", "Conectar por IP", "Instrucciones", "Salir"
     };
 
     private final Main juego;
@@ -38,7 +39,7 @@ public class PantallaMenu extends ScreenAdapter {
 
     @Override
     public void show() {
-        juego.cerrarSesion();
+        juego.cerrarCliente();
     }
 
     @Override
@@ -61,10 +62,14 @@ public class PantallaMenu extends ScreenAdapter {
 
         if (entradas.consumir(Accion.CONFIRMAR)) {
             if (seleccion == 0) {
-                juego.cambiarPantalla(new PantallaConectarIp(juego, juego.getUltimaDireccion()));
+                juego.cambiarPantalla(new PantallaConexion(juego, Protocolo.BROADCAST));
                 return false;
             }
             if (seleccion == 1) {
+                juego.cambiarPantalla(new PantallaConectarIp(juego, juego.getUltimaDireccion()));
+                return false;
+            }
+            if (seleccion == 2) {
                 juego.cambiarPantalla(new PantallaInstrucciones(juego));
                 return false;
             }

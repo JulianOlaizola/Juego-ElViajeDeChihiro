@@ -5,6 +5,14 @@ Seguimos el formato de Keep a Changelog (https://keepachangelog.com/es-ES/1.0.0/
 y el versionado semántico (https://semver.org/lang/es/).
 
 ## [Unreleased]
+### Cambiado
+- Red rehecha desde cero con UDP simple: un hilo receptor (`HiloUdp`), mensajes de texto con
+  `:` y `.trim()`, puerto fijo 7777 en el servidor y reintentos de conexión en el cliente.
+- "Buscar partida en la red" se conecta directo al primer servidor que responde al broadcast.
+
+### Eliminado
+- Canal confiable con ACK, números de secuencia, reconexión con token, lista de servidores,
+  medición de ping, consola y registro del servidor.
 
 ## [1.0.0] - 2026-11-19
 ### Agregado

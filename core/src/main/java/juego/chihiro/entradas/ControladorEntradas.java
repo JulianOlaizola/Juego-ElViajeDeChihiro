@@ -210,7 +210,7 @@ public class ControladorEntradas extends InputAdapter {
         return (caracter >= '0' && caracter <= '9')
             || (caracter >= 'a' && caracter <= 'z')
             || (caracter >= 'A' && caracter <= 'Z')
-            || caracter == '.' || caracter == ':' || caracter == '-';
+            || caracter == '.' || caracter == '-';
     }
 
     public void iniciarCapturaTexto(String inicial) {

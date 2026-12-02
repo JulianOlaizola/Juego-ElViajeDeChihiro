@@ -8,20 +8,19 @@ import com.badlogic.gdx.physics.box2d.Fixture;
 import com.badlogic.gdx.utils.Array;
 import com.badlogic.gdx.utils.Disposable;
 
+import juego.chihiro.audio.Efecto;
 import juego.chihiro.mundo.EstadoTina;
 import juego.chihiro.mundo.Nivel;
 import juego.chihiro.mundo.ObjetoEnMano;
 import juego.chihiro.mundo.TipoEspiritu;
 import juego.chihiro.mundo.TipoInteractivo;
-import juego.chihiro.audio.Efecto;
+import juego.chihiro.red.Aviso;
 import juego.chihiro.servidor.fisica.MapaServidor;
 import juego.chihiro.servidor.fisica.MundoFisico;
 import juego.chihiro.servidor.fisica.ObjetoServidor;
 import juego.chihiro.utiles.Constantes;
 
 public class Partida implements Disposable {
-
-    private static final int MAXIMO_INTERACCIONES_POR_TICK = 3;
 
     private final MundoFisico mundo;
     private final JugadorServidor[] jugadores = new JugadorServidor[Constantes.CANTIDAD_JUGADORES];
@@ -40,14 +39,13 @@ public class Partida implements Disposable {
     private boolean terminada;
     private boolean gano;
 
-    public Partida(MapaServidor mapa, Nivel nivel, int[] contadoresIniciales) {
+    public Partida(MapaServidor mapa, Nivel nivel) {
         this.nivel = nivel;
         this.tiempoRestante = nivel.getDuracion();
         mundo = new MundoFisico(mapa);
         for (int i = 0; i < jugadores.length; i++) {
             jugadores[i] = new JugadorServidor(i + 1);
             jugadores[i].ubicar(mundo, mapa.getAparicion(i + 1));
-            jugadores[i].sincronizarContador(contadoresIniciales[i]);
         }
         for (ObjetoServidor objeto : mapa.getInteractivos()) {
             if (objeto.getTipo() == TipoInteractivo.TINA) {
@@ -56,15 +54,13 @@ public class Partida implements Disposable {
         }
     }
 
-    public void aplicarEntrada(int numeroJugador, float ejeX, float ejeY, int contadorInteraccion) {
-        JugadorServidor jugador = jugadores[numeroJugador - 1];
-        jugador.setEjes(ejeX, ejeY);
-        int pendientes = jugador.interaccionesPendientes(contadorInteraccion, MAXIMO_INTERACCIONES_POR_TICK);
-        if (terminada) {
-            return;
-        }
-        for (int i = 0; i < pendientes; i++) {
-            interactuar(jugador);
+    public void mover(int numeroJugador, float ejeX, float ejeY) {
+        jugadores[numeroJugador - 1].setEjes(ejeX, ejeY);
+    }
+
+    public void pulsarInteraccion(int numeroJugador) {
+        if (!terminada) {
+            interactuar(jugadores[numeroJugador - 1]);
         }
     }
 
@@ -168,13 +164,6 @@ public class Partida implements Disposable {
         }
         avisarATodos(ganoLaPartida ? "¡Nivel " + nivel.getNumero() + " superado!" : "Se cerró la casa de baños",
             ganoLaPartida ? Efecto.PEDIDO_COMPLETO : Efecto.ERROR);
-    }
-
-    public void forzarFin() {
-        if (!terminada) {
-            tiempoRestante = 0f;
-            terminar(false);
-        }
     }
 
     private void interactuar(JugadorServidor jugador) {

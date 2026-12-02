@@ -12,7 +12,7 @@ import juego.chihiro.audio.AdministradorAudio;
 import juego.chihiro.mundo.EstadoTina;
 import juego.chihiro.mundo.Nivel;
 import juego.chihiro.mundo.ObjetoEnMano;
-import juego.chihiro.mundo.EstadoPartida;
+import juego.chihiro.red.EstadoJuego;
 import juego.chihiro.utiles.Constantes;
 import juego.chihiro.utiles.Recursos;
 
@@ -42,7 +42,7 @@ public class Hud {
         this.camara = camara;
     }
 
-    public void dibujar(SpriteBatch batch, EstadoPartida estado, int jugadorLocal, String mensaje) {
+    public void dibujar(SpriteBatch batch, EstadoJuego estado, int jugadorLocal, String mensaje) {
         vista.apply();
         batch.setProjectionMatrix(camara.combined);
         batch.begin();
@@ -57,7 +57,7 @@ public class Hud {
         batch.end();
     }
 
-    private void dibujarBarraSuperior(SpriteBatch batch, EstadoPartida estado) {
+    private void dibujarBarraSuperior(SpriteBatch batch, EstadoJuego estado) {
         float y = Constantes.ALTO_VISTA - ALTO_BARRA_SUPERIOR;
         panel(batch, 0f, y, Constantes.ANCHO_VISTA, ALTO_BARRA_SUPERIOR, FONDO);
 
@@ -86,13 +86,13 @@ public class Hud {
         fuente.setColor(Color.WHITE);
     }
 
-    private void dibujarPedidos(SpriteBatch batch, EstadoPartida estado) {
+    private void dibujarPedidos(SpriteBatch batch, EstadoJuego estado) {
         float alto = 56f;
         float y = Constantes.ALTO_VISTA - ALTO_BARRA_SUPERIOR - MARGEN - alto;
         BitmapFont fuente = recursos.getFuenteChica();
         int indice = 0;
 
-        for (EstadoPartida.DatosTina tina : estado.getTinas()) {
+        for (EstadoJuego.DatosTina tina : estado.getTinas()) {
             indice++;
             if (tina.getEstado() == EstadoTina.SUCIA) {
                 y = dibujarTinaSucia(batch, indice, y);
@@ -145,7 +145,7 @@ public class Hud {
         return y - 8f - 56f;
     }
 
-    private void dibujarCaldera(SpriteBatch batch, EstadoPartida estado) {
+    private void dibujarCaldera(SpriteBatch batch, EstadoJuego estado) {
         float alto = 46f;
         float x = Constantes.ANCHO_VISTA - MARGEN - ANCHO_TARJETA;
         float y = Constantes.ALTO_VISTA - ALTO_BARRA_SUPERIOR - MARGEN - alto;
@@ -175,10 +175,10 @@ public class Hud {
         barra(batch, x + 8f, y + 11f, ANCHO_TARJETA - 16f, 7f, estado.getProporcionCaldera(), color);
     }
 
-    private void dibujarManos(SpriteBatch batch, EstadoPartida estado, int numero, int jugadorLocal, float x) {
+    private void dibujarManos(SpriteBatch batch, EstadoJuego estado, int numero, int jugadorLocal, float x) {
         float alto = 46f;
         float y = MARGEN;
-        EstadoPartida.DatosJugador datos = estado.getJugador(numero);
+        EstadoJuego.DatosJugador datos = estado.getJugador(numero);
         ObjetoEnMano objeto = datos.getObjeto();
 
         panel(batch, x, y, ANCHO_TARJETA, alto, FONDO);

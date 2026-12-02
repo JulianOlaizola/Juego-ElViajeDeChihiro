@@ -5,18 +5,18 @@ import com.badlogic.gdx.graphics.g2d.SpriteBatch;
 
 import juego.chihiro.Main;
 import juego.chihiro.entradas.Accion;
+import juego.chihiro.red.ClienteRed;
 import juego.chihiro.red.EstadoConexion;
-import juego.chihiro.mundo.FasePartida;
-import juego.chihiro.mundo.EstadoPartida;
-import juego.chihiro.red.SesionCliente;
+import juego.chihiro.red.EstadoJuego;
+import juego.chihiro.red.FasePartida;
 import juego.chihiro.utiles.Constantes;
 
 public class PantallaSala extends PantallaBase {
-    private final SesionCliente sesion;
+    private final ClienteRed cliente;
 
     public PantallaSala(Main juego) {
         super(juego);
-        this.sesion = juego.getSesion();
+        this.cliente = juego.getCliente();
     }
 
     @Override
@@ -26,56 +26,53 @@ public class PantallaSala extends PantallaBase {
             juego.cambiarPantalla(new PantallaMenu(juego));
             return;
         }
-        sesion.actualizar();
-        if (!sesion.estaEnPartida()) {
-            juego.cambiarPantalla(new PantallaMensaje(juego, "Se cortó la conexión", sesion.getMotivo()));
+        cliente.actualizar();
+        if (cliente.getEstado() != EstadoConexion.CONECTADO) {
+            juego.cambiarPantalla(new PantallaMensaje(juego, "Se cortó la conexión", cliente.getMotivo()));
             return;
         }
-        if (sesion.getEstado() == EstadoConexion.CONECTADO && sesion.getEstadoPartida().getFase() != FasePartida.SALA) {
+        if (cliente.getEstadoJuego().getFase() != FasePartida.SALA) {
             juego.cambiarPantalla(new PantallaJuego(juego));
             return;
         }
-        sesion.setEjes(0f, 0f);
+        cliente.setEjes(0f, 0f);
         if (entradas.consumir(Accion.CONFIRMAR)) {
-            sesion.alternarListo();
+            cliente.alternarListo();
         }
         entradas.limpiarAcciones();
         dibujar();
     }
 
     private void dibujar() {
-        EstadoPartida instantanea = sesion.getEstadoPartida();
+        EstadoJuego estado = cliente.getEstadoJuego();
         SpriteBatch batch = comenzarDibujo();
         titulo(batch, "Sala de espera");
-        linea(batch, recursos.getFuenteChica(), sesion.getDescripcionServidor(), 440f, Color.LIGHT_GRAY);
-        linea(batch, recursos.getFuenteMedia(), "Sos el jugador " + sesion.getNumeroJugador(), 400f, Color.GOLD);
+        linea(batch, recursos.getFuenteMedia(), "Sos el jugador " + cliente.getNumeroJugador(), 400f, Color.GOLD);
 
         float y = 330f;
         for (int numero = 1; numero <= Constantes.CANTIDAD_JUGADORES; numero++) {
             String detalle;
             Color color;
-            if (!instantanea.estaConectado(numero)) {
+            if (!estado.estaConectado(numero)) {
                 detalle = "esperando que se conecte...";
                 color = Color.GRAY;
-            } else if (instantanea.estaListo(numero)) {
+            } else if (estado.estaListo(numero)) {
                 detalle = "¡listo!";
                 color = Color.LIME;
             } else {
                 detalle = "conectado, todavía no está listo";
                 color = Color.WHITE;
             }
-            String quien = numero == sesion.getNumeroJugador() ? " (vos)" : "";
+            String quien = numero == cliente.getNumeroJugador() ? " (vos)" : "";
             linea(batch, recursos.getFuenteMedia(), "Jugador " + numero + quien + ": " + detalle, y, color);
             y -= 44f;
         }
 
-        String accion = sesion.estaListo() ? "ENTER para cancelar \"listo\"" : "ENTER cuando estés listo";
+        String accion = estado.estaListo(cliente.getNumeroJugador())
+            ? "ENTER para cancelar \"listo\""
+            : "ENTER cuando estés listo";
         linea(batch, recursos.getFuenteMedia(), accion, 170f, Color.WHITE);
         linea(batch, recursos.getFuenteChica(), "La partida empieza cuando los dos jugadores están listos.", 130f, Color.LIGHT_GRAY);
-        if (sesion.getEstado() == EstadoConexion.RECONECTANDO) {
-            linea(batch, recursos.getFuenteMedia(), "Se perdió la señal del servidor. Reconectando... "
-                + sesion.segundosReconectando() + " s", 90f, Color.ORANGE);
-        }
         pie(batch, "ESC para salir de la sala");
         batch.end();
     }
